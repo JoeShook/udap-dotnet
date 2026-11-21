@@ -82,4 +82,13 @@ public class DiscoveryPolicy
     /// for the previous lenient comparison (case-insensitive, trailing slash ignored).
     /// </summary>
     public SsraaVersion? SsraaVersion { get; set; }
+
+    /// <summary>
+    /// Optional certificate policy binding for the server's metadata signing certificate. When not empty,
+    /// <c>x5c[0]</c> of the signed metadata must carry at least one subject <c>organizationalUnitName</c>
+    /// equal to one of these values (compared case-insensitively), or discovery fails.
+    /// Empty by default (no check). For example, a TEFCA client sets <c>RCE-FHIR</c> in production and
+    /// <c>RCE-FHIR-TEST</c> in validation environments.
+    /// </summary>
+    public ICollection<string> RequiredSigningCertificateOrganizationalUnits { get; set; } = new HashSet<string>();
 }
