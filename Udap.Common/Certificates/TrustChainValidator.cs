@@ -245,12 +245,32 @@ namespace Udap.Common.Certificates
                 anchorCertificates,
                 anchors,
                 null,
+                true,
                 cancellationToken);
         }
 
         /// <summary>
         /// Validates whether the specified certificate is trusted, applying the chain-length limit configured
-        /// for <paramref name="communityName"/> in <see cref="TrustChainValidatorOptions"/>.
+        /// for <paramref name="communityName"/> in <see cref="TrustChainValidatorOptions"/>. Missing intermediates
+        /// may be downloaded from AIA URLs.
+        /// </summary>
+        public Task<ChainValidationResult> IsTrustedCertificateAsync(
+            string clientName,
+            X509Certificate2 certificate,
+            X509Certificate2Collection? intermediateCertificates,
+            X509Certificate2Collection anchorCertificates,
+            IEnumerable<Anchor>? anchors,
+            string? communityName,
+            CancellationToken cancellationToken = default)
+        {
+            return IsTrustedCertificateAsync(clientName, certificate, intermediateCertificates, anchorCertificates, anchors,
+                communityName, true, cancellationToken);
+        }
+
+        /// <summary>
+        /// Validates whether the specified certificate is trusted, applying the chain-length limit configured
+        /// for <paramref name="communityName"/> in <see cref="TrustChainValidatorOptions"/>, and controls whether
+        /// missing intermediates may be downloaded from Authority Information Access (AIA) URLs.
         /// </summary>
         /// <param name="clientName">A display name for the client, used in log messages.</param>
         /// <param name="certificate">The end-entity certificate to validate.</param>
@@ -262,6 +282,8 @@ namespace Udap.Common.Certificates
         /// When <c>null</c>, the community of the matching <see cref="Anchor"/> in <paramref name="anchors"/> is used,
         /// and when that is unknown too, only <see cref="TrustChainValidatorOptions.MaxChainLength"/> applies.
         /// </param>
+        /// <param name="allowAiaDownload">When false, the chain is built only from <paramref name="intermediateCertificates"/>
+        /// and <paramref name="anchorCertificates"/>; no intermediate is fetched from an AIA URL. CRL checking is unaffected.</param>
         /// <param name="cancellationToken">A token to cancel the operation.</param>
         /// <returns>A <see cref="ChainValidationResult"/> containing the validation outcome, chain elements, and community identifier.</returns>
         public async Task<ChainValidationResult> IsTrustedCertificateAsync(
@@ -271,6 +293,7 @@ namespace Udap.Common.Certificates
             X509Certificate2Collection anchorCertificates,
             IEnumerable<Anchor>? anchors,
             string? communityName,
+            bool allowAiaDownload,
             CancellationToken cancellationToken = default)
         {
             var roots = new X509Certificate2Collection(anchorCertificates);
@@ -311,7 +334,7 @@ namespace Udap.Common.Certificates
 
                 // Build the chain
                 var aiaFetched = new List<(string Url, BcX509Certificate Certificate)>();
-                var bcChain = await BuildChainAsync(bcLeaf, bcIntermediates, bcAnchors, aiaFetched, cancellationToken);
+                var bcChain = await BuildChainAsync(bcLeaf, bcIntermediates, bcAnchors, allowAiaDownload, aiaFetched, cancellationToken);
 
                 // Map back to .NET certs and build chain element info
                 var chainElements = new List<ChainElementInfo>();
@@ -527,6 +550,7 @@ namespace Udap.Common.Certificates
             BcX509Certificate leaf,
             List<BcX509Certificate> intermediates,
             List<BcX509Certificate> anchors,
+            bool allowAiaDownload,
             List<(string Url, BcX509Certificate Certificate)> aiaFetched,
             CancellationToken cancellationToken)
         {
@@ -565,7 +589,7 @@ namespace Udap.Common.Certificates
                 issuer = FindIssuer(current, intermediates);
 
                 // If not found, try AIA chasing
-                if (issuer == null && (_downloadCache != null || _httpClient != null))
+                if (issuer == null && allowAiaDownload && (_downloadCache != null || _httpClient != null))
                 {
                     issuer = await ChaseAiaAsync(current, aiaDownloads, aiaFetched, cancellationToken);
 
