@@ -8,6 +8,7 @@
 #endregion
 
 using Microsoft.Extensions.Options;
+using Udap.Model;
 using Udap.Model.Registration;
 using Udap.Server.Registration;
 
@@ -15,7 +16,9 @@ namespace Udap.Tefca.Server;
 
 /// <summary>
 /// Validates that a TEFCA community registration uses a SAN URI containing
-/// a valid Exchange Purpose (XP) code from the TEFCA Exchange Purposes SOP.
+/// a valid Exchange Purpose (XP) code from the TEFCA Exchange Purposes SOP, and
+/// (see <see cref="TefcaValidationOptions.RejectUserScopes"/>) that it does not
+/// request <c>user/</c> scopes (Section 6.11 Registration #10).
 /// The code is read by <see cref="ExchangePurposeSanReader"/> from the location selected by
 /// <see cref="TefcaValidationOptions.ExchangePurposeLocation"/> (URI fragment by default).
 ///
@@ -59,6 +62,37 @@ public class TefcaRegistrationValidator : ICommunityRegistrationValidator
                     $"TEFCA {exchangePurpose.ErrorDescription}"));
         }
 
+        // SOP v2.0 Section 6.11 Registration #10: user scopes without a user are rejected
+        // with invalid_scope rather than silently corrected.
+        if (_options.RejectUserScopes)
+        {
+            var userScopes = TefcaScopeRules.FindUserScopes(TefcaScopeRules.Split(GetRequestedScope(context)));
+
+            if (userScopes.Count > 0)
+            {
+                return Task.FromResult<UdapDynamicClientRegistrationValidationResult?>(
+                    new UdapDynamicClientRegistrationValidationResult(
+                        UdapDynamicClientRegistrationErrors.InvalidScope,
+                        TefcaScopeRules.Describe(userScopes)));
+            }
+        }
+
         return Task.FromResult<UdapDynamicClientRegistrationValidationResult?>(null);
+    }
+
+    /// <summary>
+    /// The scope as the client sent it in the software statement. The registration validator
+    /// replaces <see cref="UdapDynamicClientRegistrationDocument.Scope"/> with the scopes the
+    /// server resolved, dropping unknown ones, so the original JWT claim is read first.
+    /// </summary>
+    private static string? GetRequestedScope(UdapDynamicClientRegistrationContext context)
+    {
+        if (context.JsonWebToken != null
+            && context.JsonWebToken.TryGetPayloadValue<string>(UdapConstants.RegistrationDocumentValues.Scope, out var scope))
+        {
+            return scope;
+        }
+
+        return context.Document?.Scope;
     }
 }

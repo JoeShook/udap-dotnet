@@ -48,6 +48,7 @@ Do not add a TEFCA community to `AddUdapSsraaValidation`. That call maps a commu
 | IAS + client_creds requires `tefca_ias` | yes | n/a |
 | `tefca_ias` must carry `id_token` | yes | yes |
 | Treatment org identifiers (opt-in) | yes | yes |
+| `user/` scopes rejected (`invalid_scope`) | yes | yes |
 
 The allowed `purpose_of_use` codes come from the [TEFCA SOP: Exchange Purposes v5.1](https://rce.sequoiaproject.org/wp-content/uploads/2026/07/Exchange-Purposes-SOP-v5.1_7.1.2026_508.pdf) Table 1 (OID: `2.16.840.1.113883.3.7204.1.5.2.1`), exposed as `TefcaConstants.ExchangePurposeCodes.All`:
 
@@ -86,6 +87,17 @@ The SAN is read exactly as written, following HL7 SSRAA 3.0.0 "Normalization of 
 - A parameter repeated with different values is ambiguous and rejected.
 - Path segments are compared raw and ordinally.
 - `…/Organization?<name>=T-TRTMNT` and `…/Organization/?<name>=T-TRTMNT` yield the same exchange purpose. The trailing slash only matters elsewhere: SAN/`iss` equality is still an exact string comparison.
+
+### User scopes rejected
+
+TEFCA's B2B (`client_credentials`) and IAS (`patient/`) flows do not use `user/` scopes. Per SOP v2.0 Section 6.11 (Registration #10), a registration whose software statement requests any `user/` scope is rejected with `invalid_scope` instead of being silently corrected, and a token request carrying a `user/` scope is rejected with `invalid_scope` too. This is on by default; turn it off with:
+
+```csharp
+builder.Services.AddUdapTefcaValidation(options =>
+{
+    options.RejectUserScopes = false;
+});
+```
 
 ### IAS conditional logic
 
@@ -134,7 +146,7 @@ When enabled, token requests for clients registered with `T-TREAT` or `T-TRTMNT`
 | Allowed POU codes | 62 (HL7 v3 full set) | 17 (TEFCA XP codes, SOP v5.1) |
 | Max POU count | unlimited | 1 |
 | POU must match SAN URI | no | yes |
-| Registration validation | none | SAN URI XP code validation |
+| Registration validation | none | SAN URI XP code validation, no `user/` scopes |
 | IAS support | n/a | `tefca_ias` AEO required |
 
 ## How it works
