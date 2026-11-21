@@ -54,6 +54,8 @@ public static class ServiceCollectionExtensions
             ServiceDescriptor.Singleton<IValidateOptions<TefcaValidationOptions>, TefcaValidationOptionsValidator>());
         services.AddSingleton<ICommunityRegistrationValidator, TefcaRegistrationValidator>();
         services.AddSingleton<ICommunityTokenValidator, TefcaTokenValidator>();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IUdapCertificationProfileValidator, TefcaBasicAppCertificationValidator>());
 
         // The tefca_ias id_token is verified against TefcaValidationOptions.TrustedIasIssuers unless the host
         // registers its own ITefcaIasIdTokenValidator. Issuer keys are fetched through the outbound connection guard.
