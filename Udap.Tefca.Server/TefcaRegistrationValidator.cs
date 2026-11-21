@@ -18,7 +18,8 @@ namespace Udap.Tefca.Server;
 /// Validates that a TEFCA community registration uses a SAN URI containing
 /// a valid Exchange Purpose (XP) code from the TEFCA Exchange Purposes SOP, and
 /// (see <see cref="TefcaValidationOptions.RejectUserScopes"/>) that it does not
-/// request <c>user/</c> scopes (Section 6.11 Registration #10).
+/// request <c>user/</c> scopes. TEFCA's B2B and IAS flows carry no user-level authorization,
+/// so a <c>user/</c> scope has no valid use in a TEFCA community.
 /// The code is read by <see cref="ExchangePurposeSanReader"/> from the location selected by
 /// <see cref="TefcaValidationOptions.ExchangePurposeLocation"/> (URI fragment by default).
 ///
@@ -62,8 +63,9 @@ public class TefcaRegistrationValidator : ICommunityRegistrationValidator
                     $"TEFCA {exchangePurpose.ErrorDescription}"));
         }
 
-        // SOP v2.0 Section 6.11 Registration #10: user scopes without a user are rejected
-        // with invalid_scope rather than silently corrected.
+        // TEFCA's B2B and IAS flows carry no user-level authorization, so every user/ scope is
+        // refused with invalid_scope. This extends SOP v2.0 Section 6.11 Registration #10, which
+        // requires invalid_scope rather than silently converting a user scope to a system scope.
         if (_options.RejectUserScopes)
         {
             var userScopes = TefcaScopeRules.FindUserScopes(TefcaScopeRules.Split(GetRequestedScope(context)));
