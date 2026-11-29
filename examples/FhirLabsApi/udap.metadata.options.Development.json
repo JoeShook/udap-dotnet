@@ -79,8 +79,8 @@
     {
       "Community": "udap://ECDSA/",
       "SignedMetadataConfig": {
-        "RegistrationSigningAlgorithms": [ "ES384" ],
-        "TokenSigningAlgorithms": [ "ES384" ],
+        "RegistrationSigningAlgorithms": [ "ES256", "ES384" ],
+        "TokenSigningAlgorithms": [ "ES256", "ES384" ],
         "AuthorizationEndpoint": "https://udap-auth-server.dev.localhost:5002/connect/authorize",
         "TokenEndpoint": "https://udap-auth-server.dev.localhost:5002/connect/token",
         "RegistrationEndpoint": "https://udap-auth-server.dev.localhost:5002/connect/register"
