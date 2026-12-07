@@ -199,25 +199,32 @@ public class CertificateDownloadCacheRefreshTests
         var second = CreateCrl(thisUpdate: DateTime.UtcNow.AddHours(-1), nextUpdate: DateTime.UtcNow.AddDays(1));
         handler.Respond(CrlUrl, _ => Ok(first));
 
-        var options = FastOptions(refresh: TimeSpan.FromSeconds(1));
-        options.EagerRefreshThreshold = 0.5f;
+        var options = FastOptions(refresh: TimeSpan.FromSeconds(4));
+        options.EagerRefreshThreshold = 0.25f;
         var cache = CreateCache(handler, options);
 
         var crl1 = await cache.GetCrlAsync(CrlUrl);
         await ConfirmCrl(cache, first);
 
         handler.Respond(CrlUrl, _ => Ok(second));
-        await Task.Delay(600);
+        await Task.Delay(1200);
 
         // Past half the interval: answered from the cache, and a refresh starts in the background.
         var crl2 = await cache.GetCrlAsync(CrlUrl);
         Assert.Equal(crl1!.ThisUpdate, crl2!.ThisUpdate);
 
-        await WaitUntil(() => handler.CallCount(CrlUrl) == 2);
-        await Task.Delay(100);
+        // The background download lands in the cache on its own schedule; poll rather than sleep a fixed time,
+        // which is too short on a slow CI runner.
+        var refreshed = false;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!refreshed && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+            var crl3 = await cache.GetCrlAsync(CrlUrl);
+            refreshed = crl3!.ThisUpdate > crl1.ThisUpdate;
+        }
 
-        var crl3 = await cache.GetCrlAsync(CrlUrl);
-        Assert.True(crl3!.ThisUpdate > crl1.ThisUpdate);
+        Assert.True(refreshed, "the background refresh replaced the cached CRL");
         Assert.Equal(2, handler.CallCount(CrlUrl));
     }
 
