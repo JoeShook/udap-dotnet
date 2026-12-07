@@ -376,6 +376,140 @@ The rule applies to the Tiered OAuth `IUdapClient`, the registration logo client
 Udap.Tefca.Server, the TEFCA IAS issuer key client. It does not apply
 to `Udap.Client` used on its own: a client application such as a test tool may need to reach a local server.
 
+## Certificate and CRL Download Cache
+
+When `TrustChainValidator` checks a chain it may download an intermediate certificate (AIA "CA Issuers" URL) and a
+CRL for each certificate (CRL distribution point). `AddUdapServer()` registers `CertificateDownloadCache`, which
+keeps those downloads in the FusionCache named `UdapCertificates` (`CertificateDownloadCache.CacheName`). The
+cache is there so a short outage of the server that publishes your certificates and CRLs does not fail every
+registration and token request, and so a busy server does not download the same CRL on every request.
+
+### Unconfirmed and confirmed entries
+
+AIA and CRL URLs come from certificates a client presents before anything has trusted it, so a download starts
+out **unconfirmed**:
+
+- it is kept for at most 24 hours (`UnconfirmedLifetime`, never more than `CertificateDownloadCache.MaxCacheDuration`),
+  or less if its NotAfter or NextUpdate comes sooner;
+- it is never served as a fallback when a later download fails;
+- it is the first entry evicted when the cache is full.
+
+The validator **confirms** an entry once it has verified it:
+
+- an intermediate, when the chain it was fetched for reaches a configured trust anchor;
+- a CRL, when its signature verifies against its issuer in a chain that reaches a trust anchor and it is current.
+
+A confirmed entry:
+
+- is kept until the certificate's NotAfter or the CRL's NextUpdate, never longer;
+- is refreshed on a schedule: every 15 minutes for a CRL and every 24 hours for an intermediate, by default;
+- stays in use when a refresh fails, so validation carries on through an outage of the certificate server;
+- is replaced by a refreshed copy only if the issuer key recorded when it was confirmed verifies that copy. A forged
+  or substituted CRL or certificate counts as a failed refresh, and the confirmed copy stays.
+
+A CRL is never replaced by one with an older `ThisUpdate`, so a lagging replica cannot roll revocation back.
+
+A client registering with a chain that does not reach a trust anchor can only ever create short-lived, unconfirmed
+entries, and the cache has a 64 MB memory limit (`CertificateDownloadCache.DefaultMemoryCacheSizeLimit`).
+
+### Refresh, retry and timeouts
+
+- **Refresh in the background.** Once a confirmed entry is 80% of the way through its refresh interval, the next
+  request that reads it gets the cached copy at once and starts a download in the background. Refreshes are driven
+  by requests: an entry nobody reads is not downloaded again.
+- **Refresh when due.** If an entry is past its refresh interval, a request waits at most 1 second for the new
+  copy and is then answered with the cached one while the download carries on.
+- **Retries.** A download is tried up to 3 times, waiting about 1 second and then 2 seconds (with jitter). Only
+  timeouts, connection failures, 408, 429 and 5xx responses are retried. A 404 or a response that is not a
+  certificate or CRL fails at once.
+- **Failed refresh.** The confirmed copy keeps being served, and the next refresh is tried after 1 minute.
+- **Caller timeouts.** `TrustChainValidator` stops waiting for a download after its `downloadTimeout`
+  (`TrustChainValidator.DefaultDownloadTimeout`, 15 seconds). The download itself keeps going, up to 30 seconds with
+  its retries, and fills the cache for the next request.
+
+How long an outage can be absorbed depends on the CA, not on this cache: once a CRL's NextUpdate passes it is
+expired and the validator reports revocation as unknown. To ride out longer outages, publish CRLs with a longer
+validity period.
+
+### Defaults
+
+| `CertificateDownloadCacheOptions` | Default | Meaning |
+|---|---|---|
+| `CrlRefreshInterval` | 15 minutes | How often a confirmed CRL is downloaded again. A CRL whose NextUpdate comes sooner is refreshed then. |
+| `IntermediateRefreshInterval` | 24 hours | How often a confirmed intermediate certificate is downloaded again. |
+| `UnconfirmedLifetime` | 24 hours | How long a download is kept before it is confirmed. Larger values are capped at 24 hours. |
+| `DefaultCrlLifetime` | 12 hours | How long a CRL without a NextUpdate is kept. |
+| `EagerRefreshThreshold` | 0.8 | Fraction of the refresh interval after which a read starts a background refresh. 0 or 1 turns this off. |
+| `FailedRefreshRetryInterval` | 1 minute | After a failed refresh, how long the cached copy is served before trying again. |
+| `StaleCopyWaitTimeout` | 1 second | How long a request waits for a due refresh before it is answered with the cached copy. |
+| `DownloadAttempts` | 3 | Attempts per download, including the first. |
+| `RetryDelay` | 1 second | Delay before the first retry; each later retry waits twice as long, with jitter. |
+| `AttemptTimeout` | 10 seconds | Time limit for one attempt. |
+| `DownloadTimeout` | 30 seconds | Time limit for a whole download, retries included. |
+
+### Changing the settings
+
+`AddUdapServer()` registers the options, so configure them like any other options:
+
+```csharp
+builder.Services.Configure<CertificateDownloadCacheOptions>(options =>
+{
+    options.CrlRefreshInterval = TimeSpan.FromMinutes(5);
+    options.DownloadAttempts = 4;
+});
+```
+
+or bind them from configuration:
+
+```csharp
+builder.Services.Configure<CertificateDownloadCacheOptions>(
+    builder.Configuration.GetSection("UdapCertificateDownloadCache"));
+```
+
+```json
+{
+  "UdapCertificateDownloadCache": {
+    "CrlRefreshInterval": "00:05:00",
+    "IntermediateRefreshInterval": "12:00:00"
+  }
+}
+```
+
+### Sharing the cache between instances
+
+Each instance has its own in-memory cache by default, so a newly started pod has no cached copy to fall back on
+during an outage. To share entries, call `AddUdapCertificateCache()` **before** `AddUdapServer()` and add a
+distributed cache to the FusionCache it returns. `AddUdapServer()` then leaves your registration alone, so keep a
+memory size limit on it:
+
+```csharp
+builder.Services.AddUdapCertificateCache()
+    .WithMemoryCache(_ => new MemoryCache(new MemoryCacheOptions
+    {
+        SizeLimit = CertificateDownloadCache.DefaultMemoryCacheSizeLimit
+    }))
+    .WithDefaultEntryOptions(options => options.Size = 1)
+    .WithSerializer(new FusionCacheSystemTextJsonSerializer())
+    .WithDistributedCache(new RedisCache(new RedisCacheOptions { Configuration = redisConnectionString }));
+
+builder.Services.AddUdapServer(...);
+```
+
+This needs the `ZiggyCreatures.FusionCache.Serialization.SystemTextJson` and
+`Microsoft.Extensions.Caching.StackExchangeRedis` packages. Entries are stored as `CachedDownload` (the downloaded
+bytes and, once confirmed, the issuer key that verified them).
+
+The refresh intervals, lifetimes and fail-safe behaviour are set by each download from the options above and the
+certificate or CRL itself, so FusionCache's own default entry options do not change them.
+
+### Using the cache without `AddUdapServer()`
+
+Register the cache, the download client and the options yourself; see the remarks on
+`UdapCertificateCacheExtensions.AddUdapCertificateCache` for the full registration. Pass a
+`CertificateDownloadCacheOptions` to the `CertificateDownloadCache` constructor to change the defaults. Any other
+`ICertificateDownloadCache` implementation can ignore `ConfirmIntermediateAsync` and `ConfirmCrlAsync`; their
+default implementations do nothing.
+
 ## Database Configuration
 
 EF Core migration projects are available for both database providers:
