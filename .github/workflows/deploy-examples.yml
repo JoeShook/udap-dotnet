@@ -235,8 +235,9 @@ jobs:
         } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # The live service answers with JSON. A failure turns the run red and prints the
-  # rollback command; it does not roll back on its own.
+  # The live service answers with JSON, and GET /version reports the deployed
+  # version (so the new revision is the one serving). A failure turns the run red
+  # and prints the rollback command; it does not roll back on its own.
   # ---------------------------------------------------------------------------
   smoke:
     needs: [ prepare, deploy ]
@@ -247,21 +248,25 @@ jobs:
       env:
         SMOKE_URL: ${{ needs.prepare.outputs.smoke_url }}
         SERVICE: ${{ needs.prepare.outputs.service }}
+        VERSION: ${{ needs.prepare.outputs.version }}
         PREVIOUS: ${{ needs.deploy.outputs.previous }}
       run: |
-        if [ -z "$SMOKE_URL" ]; then
-          echo "No smoke check is configured for $SERVICE."
-          exit 0
-        fi
+        version_url="$(echo "$SMOKE_URL" | grep -oE '^https://[^/]+')/version"
+        rollback="Roll back with: gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-revisions=$PREVIOUS=100"
         # A new revision may start cold; give it a couple of minutes.
         for i in $(seq 1 24); do
           if curl -fsS --max-time 20 "$SMOKE_URL" | jq -e . >/dev/null 2>&1; then
-            echo "$SMOKE_URL answers with JSON."
-            exit 0
+            serving=$(curl -fsS --max-time 20 "$version_url" | jq -r '.version // empty' 2>/dev/null)
+            if [ "$serving" = "$VERSION" ]; then
+              echo "$SMOKE_URL answers with JSON, and $version_url reports $VERSION."
+              curl -fsS --max-time 20 "$version_url" | jq . | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Serving version '${serving:-unknown}', waiting for $VERSION..."
           fi
           sleep 5
         done
-        msg="$SMOKE_URL did not answer with JSON. Roll back with: gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-revisions=$PREVIOUS=100"
+        msg="$SERVICE is not serving $VERSION ($SMOKE_URL, $version_url). $rollback"
         echo "::error::$msg"
         echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
         exit 1
