@@ -112,6 +112,14 @@ dotnet user-secrets set PgAdmin:ServersFile "<the servers.json file it mounts>"
 
 The image tags, volumes and pgAdmin servers file must match how the other project declares the containers, or Aspire recreates them with this spec. The data stays on the volumes, but the other project's next start recreates them back. Set `PgAdmin:Enabled` to `false` to skip pgAdmin.
 
+### Postgres major versions
+
+Postgres runs `postgres:18.7`, with its data on the volume `udap-postgres-data-18`. Each major version has its own volume, because a major version cannot read another's data files. When the tag moves to a new major version, the first start copies the data over without anyone's help: it finds the earlier version's volume (`udap-postgres-data` or `udap-postgres-data-<major>`), starts both versions side by side, pipes `pg_dumpall` into `psql`, and then starts the container on the new volume. It takes a minute or two and runs once.
+
+The old volume is left as it was. To roll back, set `Postgres:ImageTag` and `Postgres:DataVolume` back to it; once you no longer need it, remove it with `docker volume rm`. If the copy fails, the AppHost stops with the log and the next start tries again.
+
+When you share another project's Postgres, name your `Postgres:DataVolume` for the major version the same way, and keep `Postgres:ImageTag` at the tag that project uses until it moves too. The AppHost stops, rather than recreate the container, if the volume or the running container is on a different major version than its tag.
+
 ## Certificates
 
 **HTTPS** uses the ASP.NET dev certificate (above). Nothing to generate.
