@@ -49,6 +49,13 @@ for f in "${files[@]}"; do
   cp "$directory/$f" "$staging/$f"
 done
 
+# In Git Bash, gcloud is a Windows program: give it the folder's full Windows path. The /tmp path Git Bash
+# converts on its own is a short (8.3) name gcloud does not find.
+source_dir="$staging"
+if command -v cygpath >/dev/null 2>&1; then
+  source_dir=$(cygpath -w -l "$staging")
+fi
+
 gcloud $ACCOUNT_FLAG storage rsync --recursive --delete-unmatched-destination-objects \
-  "$staging" "$BUCKET/$server" --project "$PROJECT"
+  "$source_dir" "$BUCKET/$server" --project "$PROJECT"
 echo "Done: $BUCKET/$server matches the ${#files[@]} files above."
