@@ -1,0 +1,267 @@
+# Deploys one example server to its Cloud Run service when a deploy tag is pushed:
+#
+#   auth-server/v0.9.28.1   examples/Udap.Auth.Server        → udap-auth-server       (securedcontrols.net)
+#   idp/v0.9.28.1           examples/Udap.Identity.Provider  → udap-idenity-provider  (idp1.securedcontrols.net)
+#   proxy-server/v0.9.28.1  examples/Udap.Proxy.Server       → udap-proxy-server       (fhirlabs.net)
+#
+#   git tag auth-server/v0.9.28.1 && git push origin auth-server/v0.9.28.1
+#
+# These tags never start with "v", so they never start release.yml: deploying a server and releasing the
+# NuGet packages are separate. A server built for Cloud Run (GCPDeploy=true) restores the Udap.* packages from
+# nuget.org rather than the projects in this checkout, so release the packages a change needs before deploying it.
+#
+# The test job runs the server's tests on the tagged commit. The deploy job then does what a deploy from a
+# developer machine does: it puts the server's untracked files (certificates and keys, which are never in git)
+# in place from a private bucket and runs `gcloud builds submit` with the server's cloudbuild.yaml, so the
+# image, its .gcloudignore and the service's settings are exactly those of a manual deploy. The smoke job checks
+# the live service afterwards. To deploy without the tests, run this workflow from the Actions tab with "force".
+#
+# One-time setup: tools/gcp-github-deploy-setup.sh (Workload Identity Federation, no stored keys) and
+# tools/upload-deploy-files.sh <server> for each server. Repository variables: GCP_WIF_PROVIDER, GCP_DEPLOY_SA.
+
+name: Deploy an example server
+
+on:
+  push:
+    tags:
+    - "auth-server/v[0-9]+.[0-9]+.[0-9]+"
+    - "auth-server/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
+    - "idp/v[0-9]+.[0-9]+.[0-9]+"
+    - "idp/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
+    - "proxy-server/v[0-9]+.[0-9]+.[0-9]+"
+    - "proxy-server/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Server to deploy"
+        type: choice
+        options: [ auth-server, idp, proxy-server ]
+      version:
+        description: "Version to tag the image with, e.g. 0.9.28.1"
+        required: true
+      force:
+        description: "Force: skip the tests and deploy anyway"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  GCP_PROJECT: udap-idp
+  GCP_REGION: us-west1
+  DEPLOY_FILES_BUCKET: gs://udap-idp-deploy-files
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.server.outputs.server }}
+      version: ${{ steps.server.outputs.version }}
+      forced: ${{ steps.server.outputs.forced }}
+      directory: ${{ steps.server.outputs.directory }}
+      service: ${{ steps.server.outputs.service }}
+      tests: ${{ steps.server.outputs.tests }}
+      smoke_url: ${{ steps.server.outputs.smoke_url }}
+    steps:
+    - name: Work out the server and version
+      id: server
+      env:
+        INPUT_SERVER: ${{ inputs.server }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_FORCE: ${{ inputs.force }}
+      run: |
+        if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          server="$INPUT_SERVER"; ver="$INPUT_VERSION"; forced="$INPUT_FORCE"
+        else
+          server="${GITHUB_REF_NAME%%/*}"; ver="${GITHUB_REF_NAME#*/}"; forced=false
+        fi
+        ver="${ver#v}"
+        if ! echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+          echo "::error::'$ver' is not a version like 0.9.28 or 0.9.28.1"
+          exit 1
+        fi
+
+        # tests: the test projects that cover the server, run after the PKI generator as in CI.
+        # smoke_url: a public page the new revision must answer with JSON.
+        case "$server" in
+          auth-server)
+            directory=examples/Udap.Auth.Server; service=udap-auth-server
+            tests="_tests/UdapServer.Tests/UdapServer.Tests.csproj"
+            smoke_url=https://securedcontrols.net/.well-known/openid-configuration ;;
+          idp)
+            directory=examples/Udap.Identity.Provider; service=udap-idenity-provider
+            tests="_tests/UdapServer.Tests/UdapServer.Tests.csproj"
+            smoke_url=https://idp1.securedcontrols.net/.well-known/openid-configuration ;;
+          proxy-server)
+            directory=examples/Udap.Proxy.Server; service=udap-proxy-server
+            # Not Udap.Idi.Patient.Match.Tests yet: it loads the identity-matching IG packages from
+            # IDIPatientMatch/Packages, which are not in git, and this job has no access to the bucket.
+            tests="_tests/Udap.Common.Tests/Udap.Common.Tests.csproj"
+            smoke_url=https://fhirlabs.net/fhir/r4/.well-known/udap ;;
+          *)
+            echo "::error::'$server' is not a server this workflow deploys"
+            exit 1 ;;
+        esac
+
+        {
+          echo "server=$server"; echo "version=$ver"; echo "forced=$forced"
+          echo "directory=$directory"; echo "service=$service"; echo "tests=$tests"; echo "smoke_url=$smoke_url"
+        } >> "$GITHUB_OUTPUT"
+        echo "Deploying $server ($directory → $service) version $ver, forced: $forced"
+
+  # ---------------------------------------------------------------------------
+  # The server's tests on the tagged commit, with no access to Google Cloud.
+  # ---------------------------------------------------------------------------
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.forced != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: |
+          8.0.x
+          9.0.x
+          10.0.x
+    - name: Generate PKI
+      run: dotnet test -c Release _tests/Udap.PKI.Generator/Udap.PKI.Generator.csproj
+    - name: Test
+      env:
+        TESTS: ${{ needs.prepare.outputs.tests }}
+      run: |
+        for project in $TESTS; do
+          echo "::group::$project"
+          dotnet test -c Release "$project" --logger "trx" --results-directory test-results || exit 1
+          echo "::endgroup::"
+        done
+    - name: Keep the test results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: test-results
+        path: test-results
+        if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Build and deploy with the server's cloudbuild.yaml, exactly as from a developer machine.
+  # ---------------------------------------------------------------------------
+  deploy:
+    needs: [ prepare, test ]
+    # Runs after the tests pass, or without them when forced.
+    if: always() && needs.prepare.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.prepare.outputs.forced == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The WIF provider only trusts tokens from this environment. Add required reviewers to it
+    # (Settings > Environments > production) to approve each deploy before it starts.
+    environment: production
+    # One deploy per server at a time; a second one waits instead of cancelling the first.
+    concurrency:
+      group: deploy-${{ needs.prepare.outputs.service }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      previous: ${{ steps.previous.outputs.revision }}
+    env:
+      DIRECTORY: ${{ needs.prepare.outputs.directory }}
+      SERVER: ${{ needs.prepare.outputs.server }}
+      SERVICE: ${{ needs.prepare.outputs.service }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+    - name: Say the deploy was forced
+      if: needs.prepare.outputs.forced == 'true'
+      run: |
+        echo "::warning::Forced deploy: the tests were skipped."
+        echo "### :warning: Forced deploy, tests skipped" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+    - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+    # Certificates, keys and other files the build needs that are not in git. Only names are listed, never contents.
+    - name: Put the untracked files in place
+      run: |
+        gcloud storage rsync --recursive "$DEPLOY_FILES_BUCKET/$SERVER" "$DIRECTORY" --project "$GCP_PROJECT"
+        echo "Files from $DEPLOY_FILES_BUCKET/$SERVER:"
+        gcloud storage ls --recursive "$DEPLOY_FILES_BUCKET/$SERVER/**" --project "$GCP_PROJECT" | sed "s#^$DEPLOY_FILES_BUCKET/$SERVER/#  #"
+
+    - name: Note the revision serving now
+      id: previous
+      run: |
+        rev=$(gcloud run services describe "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" \
+          --format='value(status.traffic[0].revisionName)')
+        echo "revision=$rev" >> "$GITHUB_OUTPUT"
+        echo "Serving before this deploy: $rev"
+
+    - name: Build and deploy (cloudbuild.yaml)
+      working-directory: ${{ needs.prepare.outputs.directory }}
+      run: |
+        gcloud builds submit --project "$GCP_PROJECT" --config cloudbuild.yaml \
+          --substitutions "TAG_NAME=$VERSION" .
+
+    - name: Remove the untracked files
+      if: always()
+      run: git clean -fdx -- "$DIRECTORY"
+
+    - name: Summary
+      env:
+        PREVIOUS: ${{ steps.previous.outputs.revision }}
+      run: |
+        {
+          echo "Deployed **$VERSION** of $SERVER to $SERVICE."
+          echo ""
+          echo "Roll back to the previous revision:"
+          echo '```'
+          echo "gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-revisions=$PREVIOUS=100"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # The live service answers with JSON. A failure turns the run red and prints the
+  # rollback command; it does not roll back on its own.
+  # ---------------------------------------------------------------------------
+  smoke:
+    needs: [ prepare, deploy ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Check the live service
+      env:
+        SMOKE_URL: ${{ needs.prepare.outputs.smoke_url }}
+        SERVICE: ${{ needs.prepare.outputs.service }}
+        PREVIOUS: ${{ needs.deploy.outputs.previous }}
+      run: |
+        if [ -z "$SMOKE_URL" ]; then
+          echo "No smoke check is configured for $SERVICE."
+          exit 0
+        fi
+        # A new revision may start cold; give it a couple of minutes.
+        for i in $(seq 1 24); do
+          if curl -fsS --max-time 20 "$SMOKE_URL" | jq -e . >/dev/null 2>&1; then
+            echo "$SMOKE_URL answers with JSON."
+            exit 0
+          fi
+          sleep 5
+        done
+        msg="$SMOKE_URL did not answer with JSON. Roll back with: gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-revisions=$PREVIOUS=100"
+        echo "::error::$msg"
+        echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
+        exit 1
