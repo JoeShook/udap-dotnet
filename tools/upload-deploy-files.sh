@@ -54,8 +54,11 @@ done
 source_dir="$staging"
 if command -v cygpath >/dev/null 2>&1; then
   source_dir=$(cygpath -w -l "$staging")
+  # gcloud's parallel worker processes crash on Git Bash's terminal ("OSError(9, 'The handle is invalid')")
+  # after copying and then hang. A few small files need no parallelism.
+  export CLOUDSDK_STORAGE_PROCESS_COUNT=1
 fi
 
 gcloud $ACCOUNT_FLAG storage rsync --recursive --delete-unmatched-destination-objects \
-  "$source_dir" "$BUCKET/$server" --project "$PROJECT"
+  "$source_dir" "$BUCKET/$server" --project "$PROJECT" </dev/null
 echo "Done: $BUCKET/$server matches the ${#files[@]} files above."
