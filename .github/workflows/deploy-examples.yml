@@ -210,6 +210,14 @@ jobs:
           --format='value(status.traffic[0].revisionName)')
         echo "revision=$rev" >> "$GITHUB_OUTPUT"
         echo "Serving before this deploy: $rev"
+        # A service whose traffic is pinned to a revision (after a rollback, say) gives a new revision no traffic:
+        # the deploy would succeed and change nothing. Stop before building instead.
+        latest=$(gcloud run services describe "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" \
+          --format='value(spec.traffic[].latestRevision)')
+        if [ "$latest" != "True" ]; then
+          echo "::error::$SERVICE sends its traffic to fixed revisions ($rev), not to the latest one, so a new revision would get no traffic. Once the latest revision is the one to serve, run: gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-latest. Then run this workflow again."
+          exit 1
+        fi
 
     - name: Build and deploy (cloudbuild.yaml)
       working-directory: ${{ needs.prepare.outputs.directory }}
@@ -231,6 +239,10 @@ jobs:
           echo "Roll back to the previous revision:"
           echo '```'
           echo "gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-revisions=$PREVIOUS=100"
+          echo '```'
+          echo "That pins the traffic to $PREVIOUS. Before the next deploy, send it to the latest revision again:"
+          echo '```'
+          echo "gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-latest"
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
 
