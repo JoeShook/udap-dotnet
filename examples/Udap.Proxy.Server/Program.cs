@@ -347,6 +347,7 @@ app.UseMiddleware<OperationMiddleware>();
 
 
 app.UseMiddleware<RouteLoggingMiddleware>();
+app.MapVersion();
 app.MapReverseProxy();
 
 app.UseCdsServices("fhir/r4");
