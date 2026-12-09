@@ -236,11 +236,24 @@ internal static partial class PostgresMajorUpgrade
         {
             // The password only lets the new server initialise: the dump brings the roles and their password hashes
             // across, and the container's own password parameter is the old server's, which the dump keeps.
+            //
+            // Aspire initialises its volumes with password authentication on the local socket too (the initdb
+            // arguments below), so pg_dumpall, psql and vacuumdb, which run inside these containers without a
+            // password, could not log in. Each temporary server therefore reads a pg_hba.conf in the container's /tmp
+            // that trusts connections from inside the container; nothing publishes a port, and the volume's own
+            // pg_hba.conf is neither used nor changed. The new volume is initialised as Aspire would, so Aspire's
+            // server on it asks for passwords as before.
+            const string hba = "/tmp/pg_hba_upgrade.conf";
             var (exit, _, error) = Exec(TimeSpan.FromMinutes(10),
                 "run", "-d", "--name", name,
                 "-e", $"POSTGRES_PASSWORD={Guid.NewGuid():N}",
+                "-e", "POSTGRES_HOST_AUTH_METHOD=scram-sha-256",
+                "-e", "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=scram-sha-256",
                 "-v", $"{volume}:{dataPath}",
-                fullImage);
+                "--entrypoint", "sh",
+                fullImage,
+                "-c", $"printf 'local all all trust\\nhost all all 127.0.0.1/32 trust\\n' > {hba} && chmod 644 {hba} && " +
+                      $"exec docker-entrypoint.sh postgres -c hba_file={hba}");
             log.AppendLine($"$ {runtime} run {name} {fullImage} ({volume}:{dataPath})").AppendLine(error);
             if (exit != 0)
             {
