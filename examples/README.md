@@ -150,7 +150,7 @@ Tiered OAuth works locally. In [UdapEd](https://github.com/JoeShook/UdapEd), ent
 
 ## Deploying to Cloud Run
 
-Three servers deploy to Cloud Run when a deploy tag is pushed. [`deploy-examples.yml`](../.github/workflows/deploy-examples.yml) runs the server's tests, then does what a deploy from a developer machine does: `gcloud builds submit` with the server's `cloudbuild.yaml`.
+Three servers deploy to Cloud Run when a deploy tag is pushed. [`deploy-examples.yml`](../.github/workflows/deploy-examples.yml) only deploys: it does what a deploy from a developer machine does, `gcloud builds submit` with the server's `cloudbuild.yaml`, then checks that the server's `/version` reports the tag's version. The tests run in CI when the change reaches develop, not again for the tag.
 
 | Tag | Server | Cloud Run service |
 |:---|:---|:---|
@@ -167,4 +167,3 @@ git push origin auth-server/v0.9.28.1
 - Each deploy waits for approval in the `production` environment.
 - The certificates, keys and other files a server's build needs that are not in git come from a private bucket. After renewing a certificate, upload the server's files again before the next deploy tag: `tools/upload-deploy-files.sh auth-server` (or `idp`, `proxy-server`).
 - One-time Google Cloud setup: [`tools/gcp-github-deploy-setup.sh`](../tools/gcp-github-deploy-setup.sh).
-- To deploy without the tests, run the workflow from the Actions tab with **force**.
