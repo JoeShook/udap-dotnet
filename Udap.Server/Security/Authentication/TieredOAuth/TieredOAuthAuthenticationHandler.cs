@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -32,6 +33,7 @@ using Udap.Common.Certificates;
 using Udap.Common.Models;
 using Udap.Model;
 using Udap.Model.Access;
+using Udap.Server.Configuration;
 using Udap.Server.Mappers;
 using Udap.Server.Storage.Stores;
 using Udap.Util.Extensions;
@@ -536,7 +538,9 @@ public class TieredOAuthAuthenticationHandler : OAuthHandler<TieredOAuthAuthenti
         _udapClient.Untrusted += certificate2 => properties.Parameters["Untrusted"] = certificate2.Subject;
         _udapClient.TokenError += message => properties.Parameters["TokenError"] = message;
         
-        var response = await _udapClient.ValidateResource(idp, communityParam, cancellationToken: Context.RequestAborted);
+        // The upstream IdP's metadata is held to the same SSRAA version this server enforces.
+        var discoveryPolicy = TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(Context.RequestServices.GetService<ServerSettings>());
+        var response = await _udapClient.ValidateResource(idp, communityParam, discoveryPolicy, Context.RequestAborted);
 
         if (response.IsError)
         {

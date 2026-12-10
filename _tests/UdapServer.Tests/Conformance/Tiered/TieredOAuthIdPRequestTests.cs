@@ -12,6 +12,8 @@ using Duende.IdentityModel.Client;
 using Duende.IdentityServer.Services;
 using NSubstitute;
 using Udap.Client;
+using Udap.Model;
+using Udap.Server.Configuration;
 using Udap.Server.Security.Authentication.TieredOAuth;
 using Xunit;
 
@@ -77,6 +79,25 @@ public class TieredOAuthIdPRequestTests
             interaction, udapClient, TieredOAuthAuthenticationDefaults.AuthenticationScheme, "/callback", returnUrl, options));
 
         await udapClient.DidNotReceiveWithAnyArgs().ResolveOpenIdConfig(default!, default);
+    }
+
+    [Theory]
+    [InlineData(SsraaVersion.V1_1)]
+    [InlineData(SsraaVersion.V2_0)]
+    [InlineData(SsraaVersion.V3_0)]
+    public void UpstreamIdPDiscoveryPolicy_FollowsServerSsraaVersion(SsraaVersion version)
+    {
+        var policy = TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(new ServerSettings { SsraaVersion = version });
+
+        Assert.NotNull(policy);
+        Assert.Equal(version, policy.SsraaVersion);
+        Assert.False(policy.ValidateEndpoints);
+    }
+
+    [Fact]
+    public void UpstreamIdPDiscoveryPolicy_NoServerSettings_KeepsClientDefaults()
+    {
+        Assert.Null(TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(null));
     }
 
     [Fact]
