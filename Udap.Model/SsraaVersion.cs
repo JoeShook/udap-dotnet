@@ -18,7 +18,9 @@ public enum SsraaVersion
 {
     /// <summary>
     /// SSRAA IG STU 1.1 — PKCE and the state parameter are optional for
-    /// authorization code flows.
+    /// authorization code flows. URI values in JWTs are compared leniently: case-insensitive,
+    /// trailing slash ignored, and the scheme is not compared for the registration endpoint.
+    /// Use V2_0 or later for exact comparison.
     /// </summary>
     V1_1 = 1,
 
