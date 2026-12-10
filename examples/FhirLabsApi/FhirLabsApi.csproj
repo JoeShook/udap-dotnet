@@ -41,6 +41,7 @@
   </ItemGroup>
   
   <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="brianpos.Fhir.R4B.DemoFileSystemFhirServer" Version="5.13.2-rc1" />
     <PackageReference Include="brianpos.Fhir.R4B.WebApi.AspNetCore" Version="5.13.2-rc1" />
     <PackageReference Include="Hl7.Fhir.Specification.R4B" Version="5.13.3" />
