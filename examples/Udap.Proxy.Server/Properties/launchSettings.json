@@ -10,6 +10,17 @@
       "dotnetRunMessages": true,
       "applicationUrl": "https://udap-proxy.dev.localhost:7074"
     },
+    "candle": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "index.html",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "SettingsOverlay": "appsettings.Candle.json"
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "https://udap-proxy.dev.localhost:7074"
+    },
     "https-no-compression": {
       "commandName": "Project",
       "launchBrowser": true,

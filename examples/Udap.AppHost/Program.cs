@@ -83,10 +83,22 @@ builder.AddProject<Projects.FhirLabsApi>("udap-fhirlabs-api", "FhirLabsApi_Local
 // Started from the dashboard when needed. The proxies front backends that are not part of this AppHost
 // (see each project's appsettings), and the admin UI is only needed to edit the auth server's data.
 // Its Google login is kept apart from the machine's usual gcloud login: see WithSeparateGcloudLogin.
-builder.AddProject<Projects.Udap_Proxy_Server>("udap-proxy", "https")
+// UdapProxy:Backend picks what udap-proxy fronts: the Google Cloud Healthcare FHIR store (GoogleCloud, the
+// default) or a local fhir-candle test server (Candle), run here from its published image. Either way the proxy
+// keeps its name, port and UDAP certificate, since the certificate's SAN is the proxy's base URL.
+var udapProxyConfig = builder.Configuration.GetSection("UdapProxy");
+var udapProxy = builder.AddProject<Projects.Udap_Proxy_Server>("udap-proxy", "https")
     .WithDevHost("udap-proxy.dev.localhost")
-    .WithSeparateGcloudLogin(builder.Configuration.GetSection("UdapProxy"))
     .WithExplicitStart();
+
+if (string.Equals(udapProxyConfig["Backend"], "Candle", StringComparison.OrdinalIgnoreCase))
+{
+    udapProxy.WithCandleBackend(builder.AddFhirCandle(builder.Configuration.GetSection("Candle")));
+}
+else
+{
+    udapProxy.WithSeparateGcloudLogin(udapProxyConfig);
+}
 
 builder.AddProject<Projects.Tefca_Proxy_Server>("udap-tefca-proxy", "https")
     .WithDevHost("udap-tefca-proxy.dev.localhost")

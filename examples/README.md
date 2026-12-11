@@ -29,6 +29,7 @@ The console prints the dashboard login link. The AppHost creates the databases, 
 | FhirLabsApi | https://udap-fhirlabs-api.dev.localhost:7016/fhir/r4 | automatically |
 | Udap.Certificates.Server (CRLs and AIA) | http://udap-cert-server.dev.localhost:5033 | automatically |
 | Udap.Proxy.Server | https://udap-proxy.dev.localhost:7074 | from the dashboard |
+| fhir-candle (container, only with `UdapProxy:Backend` = `Candle`) | http://localhost:5826 | automatically |
 | Tefca.Proxy.Server | https://udap-tefca-proxy.dev.localhost:7075 | from the dashboard |
 | mTLS.Proxy.Server | https://udap-mtls-proxy.dev.localhost:7057 | from the dashboard |
 | Udap.Auth.Server.Admin | http://udap-auth-admin.dev.localhost:5253 | from the dashboard |
@@ -95,6 +96,43 @@ dotnet user-secrets set GoogleCredentialsFile "<path to the credential file>" --
 ```
 
 Keep the credential file outside the repo.
+
+### Udap.Proxy.Server in front of fhir-candle
+
+Without Google access, the proxy can front [fhir-candle](https://github.com/FHIR/fhir-candle) instead, an in-memory FHIR test server. The AppHost runs it from its published image (`ghcr.io/fhir/fhir-candle`, tag pinned in `Candle:ImageTag`) with one open R4 tenant at `http://localhost:5826/fhir/r4`. The proxy keeps its name, port and UDAP certificate (the certificate's SAN is the proxy's base URL, `https://udap-proxy.dev.localhost:7074/fhir/r4`); only what sits behind it changes.
+
+Set the backend in the AppHost's user secrets:
+
+```bash
+dotnet user-secrets set UdapProxy:Backend Candle --project examples/Udap.AppHost
+```
+
+Then start the AppHost. **fhir-candle** starts with it; start **udap-proxy** from the dashboard. The proxy reads `appsettings.Candle.json` over its usual settings: the routes forward `/fhir/r4/...` unchanged, it sends no backend credential (`FhirBackend:Authentication` = `None`), and its own calls (`$match`, `$idi-match`) go to candle. Candle is started with `--url https://udap-proxy.dev.localhost:7074`, so the links in its responses already point at the proxy. Set `UdapProxy:Backend` back to `GoogleCloud` (or remove it) to return to the Google store.
+
+Candle keeps data in memory only. To load resources at start, set `Candle:FhirSource` to a folder of FHIR JSON files (an `r4` subfolder, or the folder itself). Or write to candle directly, which needs no token:
+
+```bash
+curl -X POST http://localhost:5826/fhir/r4/Patient -H "Content-Type: application/fhir+json" \
+  -d '{"resourceType":"Patient","name":[{"family":"Candle","given":["Test"]}]}'
+```
+
+Its UI, at http://localhost:5826, shows the store's contents.
+
+To check it end to end:
+
+1. `https://udap-proxy.dev.localhost:7074/fhir/r4/.well-known/udap` returns signed metadata whose `iss` is `https://udap-proxy.dev.localhost:7074/fhir/r4` and whose endpoints are the local auth server's.
+2. `https://udap-proxy.dev.localhost:7074/fhir/r4/metadata` returns candle's CapabilityStatement with the proxy's UDAP security section, and `implementation.description` names fhir-candle.
+3. `https://udap-proxy.dev.localhost:7074/fhir/r4/Patient` without a token returns 401.
+4. Register with the auth server and get a token (UdapEd at https://udaped.dev.localhost:7041 with base URL `https://udap-proxy.dev.localhost:7074/fhir/r4`, community `udap://fhirlabs1/`), then search Patient through the proxy. The result is candle's data, and the paging and `fullUrl` links point at the proxy.
+
+Without the AppHost, run candle yourself and use the proxy's `candle` launch profile:
+
+```bash
+docker run -p 5826:5826 ghcr.io/fhir/fhir-candle:2026.1210.1315 -m 1000 --r4 r4 --url https://udap-proxy.dev.localhost:7074
+dotnet run --project examples/Udap.Proxy.Server --launch-profile candle
+```
+
+A separate proxy name (for example `udap-candle-proxy.dev.localhost`) would need its own UDAP certificate whose SAN is that proxy's base URL, issued by the PKI generator like `MakeUdapProxyLocalhostCert`, plus a launch profile and an AppHost resource of its own.
 
 ### Sharing an existing Postgres and pgAdmin
 
