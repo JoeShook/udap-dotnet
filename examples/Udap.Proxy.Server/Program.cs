@@ -388,6 +388,36 @@ async Task<byte[]?> GetFhirMetadata(ResponseTransformContext responseTransformCo
         securityComponent.Extension.Add(securityExtension);
         capStatement.Rest.First().Security = securityComponent;
 
+        //
+        // Directory endpoint validation (NDH) expects the server to describe itself: the IGs it implements,
+        // the software and this instance's base URL. The backing FHIR store reports none of these.
+        //
+        var configuredGuides = webApplicationBuilder.Configuration
+            .GetSection("CapabilityStatement:ImplementationGuides").Get<string[]>();
+        capStatement.ImplementationGuide = configuredGuides is { Length: > 0 }
+            ? configuredGuides
+            :
+            [
+                "http://hl7.org/fhir/uv/fast-security/ImplementationGuide/hl7.fhir.uv.fast-security|3.0.0",
+                "http://hl7.org/fhir/us/identity-matching/ImplementationGuide/hl7.fhir.us.identity-matching|2.0.0-ballot"
+            ];
+
+        capStatement.Software = new CapabilityStatement.SoftwareComponent
+        {
+            Name = "Udap.Proxy.Server",
+            Version = typeof(OperationMiddleware).Assembly.GetName().Version?.ToString()
+        };
+
+        var frontUrl = webApplicationBuilder.Configuration["FhirUrlProxy:Front"];
+        if (!string.IsNullOrEmpty(frontUrl))
+        {
+            capStatement.Implementation = new CapabilityStatement.ImplementationComponent
+            {
+                Description = "UDAP-secured FHIR R4 server (Udap.Proxy.Server in front of Google Cloud Healthcare API)",
+                Url = frontUrl.TrimEnd('/')
+            };
+        }
+
         body = new FhirJsonSerializer().SerializeToString(capStatement);
         var bytes = Encoding.UTF8.GetBytes(body);
         
