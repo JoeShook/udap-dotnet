@@ -101,6 +101,49 @@ public class TieredOAuthIdPRequestTests
     }
 
     [Fact]
+    public void UpstreamIdPDiscoveryPolicy_KeepsRegisteredPolicyRules_WithoutChangingIt()
+    {
+        var registered = new Udap.Client.DiscoveryPolicy
+        {
+            ValidateEndpoints = true,
+            SsraaVersion = SsraaVersion.V1_1
+        };
+        registered.RequiredSigningCertificateOrganizationalUnits["udap://tefca/"] = ["RCE-FHIR"];
+
+        var policy = TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(
+            new ServerSettings { SsraaVersion = SsraaVersion.V3_0 }, registered);
+
+        Assert.NotNull(policy);
+        Assert.NotSame(registered, policy);
+        Assert.Equal(SsraaVersion.V3_0, policy.SsraaVersion);
+        Assert.True(policy.ValidateEndpoints);
+        Assert.Equal(["RCE-FHIR"], policy.GetRequiredSigningCertificateOrganizationalUnits("udap://tefca/"));
+
+        // The registered singleton is untouched.
+        Assert.Equal(SsraaVersion.V1_1, registered.SsraaVersion);
+    }
+
+    [Fact]
+    public void DiscoveryPolicy_Clone_CopiesCollections()
+    {
+        var original = new Udap.Client.DiscoveryPolicy();
+        original.RequiredSigningCertificateOrganizationalUnits["c"] = ["OU-1"];
+        original.EndpointValidationExcludeList.Add("a");
+        original.AdditionalEndpointBaseAddresses.Add("https://b.example");
+
+        var copy = original.Clone();
+        copy.RequiredSigningCertificateOrganizationalUnits["c"].Add("OU-2");
+        copy.RequiredSigningCertificateOrganizationalUnits["d"] = ["OU-3"];
+        copy.EndpointValidationExcludeList.Add("x");
+        copy.AdditionalEndpointBaseAddresses.Add("https://y.example");
+
+        Assert.Equal(["OU-1"], original.RequiredSigningCertificateOrganizationalUnits["c"]);
+        Assert.False(original.RequiredSigningCertificateOrganizationalUnits.ContainsKey("d"));
+        Assert.Equal(["a"], original.EndpointValidationExcludeList);
+        Assert.Equal(["https://b.example"], original.AdditionalEndpointBaseAddresses);
+    }
+
+    [Fact]
     public async Task Challenge_NonHttpsIdP_SendsNoRequest()
     {
         var interaction = Substitute.For<IIdentityServerInteractionService>();
