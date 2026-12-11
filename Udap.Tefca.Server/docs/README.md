@@ -21,14 +21,15 @@ builder.Services.AddUdapTefcaValidation(options =>
 
 The default community URI (`tefca://tefca`) is included automatically. Use the options delegate to add additional communities.
 
-## SSRAA 2.0 requirements
+## SSRAA requirements
 
-SOP v2.0 §6.2 requires SSRAA for all TEFCA Facilitated FHIR registration, authentication and authorization. `AddUdapTefcaValidation` does not apply the SSRAA rules itself, because the SSRAA 2.0 protocol rules are server-wide [`ServerSettings`](../../Udap.Server/docs/README.md#ssraa-20-in-tefca-communities) in Udap.Server and already apply to every community:
+SOP v2.0 §6.2 requires SSRAA for all TEFCA Facilitated FHIR registration, authentication and authorization. `AddUdapTefcaValidation` does not apply the SSRAA rules itself, because the SSRAA protocol rules are server-wide [`ServerSettings`](../../Udap.Server/docs/README.md#ssraa-in-tefca-communities) in Udap.Server and already apply to every community:
 
-- PKCE required, S256 only (`SsraaVersion = V2_0`, the default, or `RequirePkce = true`)
-- `state` required on `/connect/authorize` (`SsraaVersion = V2_0`, or `ForceStateParamOnAuthorizationCode = true`)
+- PKCE required, S256 only (`SsraaVersion = V3_0`, the default, or `V2_0`, or `RequirePkce = true`)
+- `state` required on `/connect/authorize` (`SsraaVersion = V3_0` or `V2_0`, or `ForceStateParamOnAuthorizationCode = true`)
 - `https` redirect URIs (`AllowLoopbackHttpRedirectUris = false`, the default)
 - registration `jti` required, 5-minute software statement and client assertion lifetimes (defaults)
+- URI values in JWTs compared exactly, and no trailing slash on FHIR base URLs (`SsraaVersion = V3_0`)
 
 Keep those defaults on a server that hosts a TEFCA community.
 
