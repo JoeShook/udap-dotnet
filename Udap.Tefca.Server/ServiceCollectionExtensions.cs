@@ -47,7 +47,11 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         Action<TefcaValidationOptions> configure)
     {
-        services.Configure(configure);
+        services.AddOptions<TefcaValidationOptions>()
+            .Configure(configure)
+            .ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<TefcaValidationOptions>, TefcaValidationOptionsValidator>());
         services.AddSingleton<ICommunityRegistrationValidator, TefcaRegistrationValidator>();
         services.AddSingleton<ICommunityTokenValidator, TefcaTokenValidator>();
 
