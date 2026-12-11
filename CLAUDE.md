@@ -82,10 +82,13 @@ the cause is the machine's FHIR package cache (`~/.fhir/packages`), not the code
 - Serialize with `new FhirJsonSerializer().SerializeToString(resource, pretty: true)`;
   `SerializerSettings`, `CommonFhirJsonSerializer` and `BaseFhirParser` are gone, and
   the `*Async` serialize methods are obsolete.
-- **Open:** `examples/FhirLabsApi` depends on `brianpos.Fhir.R4B.*` (latest 5.13.4-rc1, no
-  6.x build). Those binaries call removed 5.x APIs and fail at startup with
-  `MissingMethodException` (`FhirSerializationEngineFactory.Ostrich`), which also fails
-  `UdapMetadata.Tests` (it hosts FhirLabsApi in-process).
+- `examples/FhirLabsApi` no longer uses `brianpos.Fhir.R4B.*` (no 6.x build; its 5.x binaries
+  fail at startup with `MissingMethodException`). Its FHIR API is now the small in-repo
+  `FhirLabsApi/Fhir/` (`FhirController` + `FileSystemFhirStore`): metadata (anonymous),
+  read, vread, search on `_id`/`identifier`/`_count`, create, update, delete. It keeps
+  brianpos's file layout (`{Type}.{id}..xml` current, `{Type}.{id}.{version}.xml` history), so
+  existing data directories still load. For a full-featured test server, run fhir-candle
+  behind `Udap.Proxy.Server` instead of growing this one.
 
 ## Running Examples Locally
 
