@@ -337,7 +337,7 @@ public class UdapControllerTests : IClassFixture<ApiTestFixture>
         Assert.NotNull(tefca);
 
         var tefcaScopes = ReadArray(tefca, "scopes_supported");
-        Assert.Equal(new[] { "openid", "patient/*.read", "system/*.read" }, tefcaScopes.Order());
+        Assert.Equal(new[] { "openid", "patient/*.read", "system/*.read", "udap" }, tefcaScopes.Order());
 
         var tefcaExtensions = ReadArray(tefca, "udap_authorization_extensions_supported");
         Assert.Contains("hl7-b2b", tefcaExtensions);
