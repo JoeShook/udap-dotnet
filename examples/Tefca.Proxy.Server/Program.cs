@@ -227,7 +227,7 @@ async Task<byte[]?> GetFhirMetadata(ResponseTransformContext responseTransformCo
 
     if (!string.IsNullOrEmpty(body))
     {
-        var capStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(body);
+        var capStatement = new FhirJsonDeserializer().Deserialize<CapabilityStatement>(body);
         var securityComponent = new CapabilityStatement.SecurityComponent();
 
         securityComponent.Service.Add(
