@@ -22,8 +22,10 @@ namespace FhirLabsApi.Fhir;
 /// search (<c>_id</c>, <c>identifier</c>, <c>_count</c>), create, update and delete.
 /// Replaces the brianpos fhir-net-web-api controllers, which have no Firely SDK 6 build.
 /// The app runs under the <c>/fhir/r4</c> path base, so routes here are relative to it.
+/// Every action requires an authenticated caller except <see cref="Capabilities"/>.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("")]
 public partial class FhirController : ControllerBase
 {
