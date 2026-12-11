@@ -539,7 +539,9 @@ public class TieredOAuthAuthenticationHandler : OAuthHandler<TieredOAuthAuthenti
         _udapClient.TokenError += message => properties.Parameters["TokenError"] = message;
         
         // The upstream IdP's metadata is held to the same SSRAA version this server enforces.
-        var discoveryPolicy = TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(Context.RequestServices.GetService<ServerSettings>());
+        var discoveryPolicy = TieredOAuthHelpers.UpstreamIdPDiscoveryPolicy(
+            Context.RequestServices.GetService<ServerSettings>(),
+            Context.RequestServices.GetService<Udap.Client.DiscoveryPolicy>());
         var response = await _udapClient.ValidateResource(idp, communityParam, discoveryPolicy, Context.RequestAborted);
 
         if (response.IsError)

@@ -21,6 +21,28 @@ public class DiscoveryPolicy
         };
     }
 
+    /// <summary>
+    /// A copy of this policy that can be changed without affecting the original, for example a policy
+    /// registered as a singleton. Collections are copied; <see cref="AuthorityValidationStrategy"/> is shared.
+    /// </summary>
+    public DiscoveryPolicy Clone()
+    {
+        var copy = (DiscoveryPolicy)MemberwiseClone();
+        copy.EndpointValidationExcludeList = new HashSet<string>(EndpointValidationExcludeList);
+        copy.AdditionalEndpointBaseAddresses = new HashSet<string>(AdditionalEndpointBaseAddresses);
+        copy.RequiredSigningCertificateOrganizationalUnits = new Dictionary<string, ICollection<string>>(StringComparer.Ordinal);
+
+        if (RequiredSigningCertificateOrganizationalUnits != null)
+        {
+            foreach (var (community, units) in RequiredSigningCertificateOrganizationalUnits)
+            {
+                copy.RequiredSigningCertificateOrganizationalUnits[community] = units == null ? new List<string>() : new List<string>(units);
+            }
+        }
+
+        return copy;
+    }
+
     internal static readonly IAuthorityValidationStrategy DefaultAuthorityValidationStrategy = new StringComparisonAuthorityValidationStrategy();
 
     /// <summary>
