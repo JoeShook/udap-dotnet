@@ -180,6 +180,21 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
             udapMetaData.UdapCertificationsRequired = udapMetadataConfig.UdapCertificationsRequired;
         }
 
+        if (udapMetadataConfig.UdapAuthorizationExtensionsSupported != null && udapMetadataConfig.UdapAuthorizationExtensionsSupported.Count != 0)
+        {
+            udapMetaData.UdapAuthorizationExtensionsSupported = udapMetadataConfig.UdapAuthorizationExtensionsSupported;
+        }
+
+        if (udapMetadataConfig.UdapAuthorizationExtensionsRequired != null && udapMetadataConfig.UdapAuthorizationExtensionsRequired.Count != 0)
+        {
+            udapMetaData.UdapAuthorizationExtensionsRequired = udapMetadataConfig.UdapAuthorizationExtensionsRequired;
+        }
+
+        if (udapMetadataConfig.ScopesSupported != null && udapMetadataConfig.ScopesSupported.Count != 0)
+        {
+            udapMetaData.ScopesSupported = udapMetadataConfig.ScopesSupported;
+        }
+
         var certificate = await Load(udapMetadataConfig, baseUrl, token);
 
         if (certificate == null)
