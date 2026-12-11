@@ -68,7 +68,7 @@ the cause is the machine's FHIR package cache (`~/.fhir/packages`), not the code
   missing-deps lock file). Trigger: cache contains `hl7.fhir.us.core#6.1.0` but
   NOT `hl7.terminology.r4` / `hl7.fhir.uv.extensions.r4`.
 - **Resolved by the Hl7.Fhir 6.x migration:** the repo now uses
-  Hl7.Fhir 6.9.0 + Firely.Fhir.Validation.R4B 3.7.0 + Firely.Fhir.Packages 6.3.0
+  Hl7.Fhir 6.10.0 + Firely.Fhir.Validation.R4B 3.7.0 + Firely.Fhir.Packages 6.3.0
   (upstream fix landed in 5.0.2). These three must move together — bumping one
   alone fails restore with NU1109 because Hl7.Fhir.Base is pinned centrally.
 - If the error ever reappears on an old branch, install `hl7.terminology.r4#6.4.0`
