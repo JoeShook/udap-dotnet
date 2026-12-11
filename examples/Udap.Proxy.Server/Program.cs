@@ -42,6 +42,17 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("/secret/udapproxyserverappsettings", true, false);
 builder.Configuration.AddJsonFile("/secret/metadata/udap.proxy.server.metadata.options.json", true, false);
 
+// A settings file layered over appsettings*.json to point the proxy at another FHIR backend, for example
+// appsettings.Candle.json for a local fhir-candle server (the "candle" launch profile). Environment variables
+// and the command line are added again after it so they still win.
+var settingsOverlay = builder.Configuration["SettingsOverlay"];
+if (!string.IsNullOrWhiteSpace(settingsOverlay))
+{
+    builder.Configuration.AddJsonFile(settingsOverlay, optional: false, reloadOnChange: false);
+    builder.Configuration.AddEnvironmentVariables();
+    builder.Configuration.AddCommandLine(args);
+}
+
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .CreateLogger();
@@ -165,7 +176,11 @@ builder.Services.AddReverseProxy()
             var accessToken = await accessTokenService.ResolveAccessTokenAsync(
                 context.HttpContext.RequestServices.GetRequiredService<ILogger<AccessTokenService>>(),
                 cancellationToken: context.HttpContext.RequestAborted);
-            context.ProxyRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+            // The client's UDAP access token is for this proxy, never for the backend.
+            context.ProxyRequest.Headers.Authorization = string.IsNullOrEmpty(accessToken)
+                ? null
+                : new AuthenticationHeaderValue("Bearer", accessToken);
             SetProxyHeaders(context);
         });
 
@@ -235,7 +250,16 @@ if (!string.Equals(disableCompression, "true", StringComparison.OrdinalIgnoreCas
 }
 
 builder.Services.AddHttpClient();
-builder.Services.AddSingleton<IAccessTokenService, AccessTokenService>();
+// How the proxy authenticates to the FHIR backend: a Google Cloud access token (the default, for the Cloud
+// Healthcare API) or nothing, for an open test server such as fhir-candle.
+if (string.Equals(builder.Configuration["FhirBackend:Authentication"], "None", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddSingleton<IAccessTokenService, NoAccessTokenService>();
+}
+else
+{
+    builder.Services.AddSingleton<IAccessTokenService, AccessTokenService>();
+}
 
 //
 // IDI Patient Match Operations
@@ -413,7 +437,8 @@ async Task<byte[]?> GetFhirMetadata(ResponseTransformContext responseTransformCo
         {
             capStatement.Implementation = new CapabilityStatement.ImplementationComponent
             {
-                Description = "UDAP-secured FHIR R4 server (Udap.Proxy.Server in front of Google Cloud Healthcare API)",
+                Description = webApplicationBuilder.Configuration["CapabilityStatement:ImplementationDescription"]
+                              ?? "UDAP-secured FHIR R4 server (Udap.Proxy.Server in front of Google Cloud Healthcare API)",
                 Url = frontUrl.TrimEnd('/')
             };
         }
