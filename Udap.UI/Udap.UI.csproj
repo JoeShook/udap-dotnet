@@ -35,6 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Hl7.Fhir.Specification.R4B" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Duende.IdentityServer" Version="8.1.0" />
     <PackageReference Include="Microsoft.Bcl.Memory" Version="10.0.16" />
