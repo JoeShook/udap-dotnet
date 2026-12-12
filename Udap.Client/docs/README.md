@@ -202,7 +202,7 @@ The client only trusts the endpoint when it is a claim in the server's `signed_m
 appears only in the unsigned metadata is dropped, with a warning in the log.
 
 Build the request with `PushedAuthorizationRequestBuilder` (Udap.Model) and send it with
-`HttpClient.PushAuthorizationAsync` (Duende.IdentityModel):
+`IUdapClient.PushAuthorizationRequest`:
 
 ```csharp
 var parRequest = PushedAuthorizationRequestBuilder
@@ -214,12 +214,21 @@ var parRequest = PushedAuthorizationRequestBuilder
     .WithExtension(UdapConstants.UdapAuthorizationExtensions.Hl7B2B, b2bExtension)
     .Build();                                         // RS256 by default
 
-var parResponse = await httpClient.PushAuthorizationAsync(parRequest);
+var parResponse = await udapClient.PushAuthorizationRequest(parRequest);
+
+if (parResponse.IsError)
+{
+    // Refused by the server, or never sent. parResponse.Error says which.
+}
 
 // Send the browser to the authorization endpoint with only these two parameters.
 var authorizeUrl = $"{authorizationEndpoint}?client_id={clientId}&request_uri={Uri.EscapeDataString(parResponse.RequestUri!)}";
 ```
 
+- `PushAuthorizationRequest` only posts to the endpoint the server signed. If the request's address is not
+  exactly the `pushed_authorization_request_endpoint` from the validated metadata, or `ValidateResource` has
+  not succeeded, nothing is sent: the response has `IsError` set and the `TokenError` event is raised. A
+  refusal from the server raises `TokenError` too.
 - The client authenticates at the PAR endpoint as it does at the token endpoint. Authorization Extension
   Objects go in this request's client assertion, not in the later token request.
 - The assertion's `aud` defaults to the PAR endpoint. `WithAudience` changes it; a server also accepts its
