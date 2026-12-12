@@ -234,18 +234,26 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
 
         var builder = SignedSoftwareStatementBuilder<ISoftwareStatementSerializer>.Create(certificate, jwtPayload);
 
-        if (udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported != null && udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported.First().IsECDSA())
+        //
+        // RFC 7518 section 3.4 ties the JWS algorithm to the ECDSA curve: ES256 = P-256, ES384 = P-384,
+        // ES512 = P-521.  The signing algorithm lists in the metadata configuration advertise what the
+        // endpoints accept; they must not decide how signed_metadata is signed.  For an ECDSA certificate
+        // the algorithm comes from the certificate's curve, otherwise a P-384 certificate listed as
+        // ["ES256","ES384"] would be signed with SHA-256 but labelled ES256 in the header.
+        //
+        var ecdsaAlgorithm = EcdsaSigningAlgorithm.ForCertificate(certificate);
+
+        if (ecdsaAlgorithm != null)
         {
-            udapMetaData.SignedMetadata = builder.BuildECDSA(udapMetaData.
-                RegistrationEndpointJwtSigningAlgValuesSupported.First());
+            udapMetaData.SignedMetadata = builder.BuildECDSA(ecdsaAlgorithm);
         }
-        else
+        else if (udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported != null)
         {
-            if (udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported != null)
-            {
-                udapMetaData.SignedMetadata =
-                    builder.Build(udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported.First());
-            }
+            var algorithm = udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported.First();
+
+            udapMetaData.SignedMetadata = algorithm.IsECDSA()
+                ? builder.BuildECDSA(algorithm)
+                : builder.Build(algorithm);
         }
 
         return udapMetaData;
