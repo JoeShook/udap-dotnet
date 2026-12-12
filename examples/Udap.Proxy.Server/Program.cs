@@ -385,6 +385,10 @@ async Task<byte[]?> GetFhirMetadata(ResponseTransformContext responseTransformCo
             return Encoding.UTF8.GetBytes(body);
         }
 
+        // A Google Cloud FHIR store reports its store name as the CapabilityStatement id (fhirlabs_open),
+        // but a FHIR id allows only A-Z, a-z, 0-9, '-' and '.' (1-64 characters).
+        capStatement.Id = Udap.Proxy.Server.FhirIds.ToFhirId(capStatement.Id);
+
         var securityComponent = new CapabilityStatement.SecurityComponent();
 
         securityComponent.Service.Add(
