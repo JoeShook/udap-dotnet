@@ -160,6 +160,12 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
         udapMetaData.TokenEndpoint = udapMetadataConfig.SignedMetadataConfig.TokenEndpoint;
         udapMetaData.RegistrationEndpoint = udapMetadataConfig.SignedMetadataConfig.RegistrationEndpoint;
 
+        var pushedAuthorizationRequestEndpoint = udapMetadataConfig.SignedMetadataConfig.PushedAuthorizationRequestEndpoint;
+        if (!string.IsNullOrWhiteSpace(pushedAuthorizationRequestEndpoint))
+        {
+            udapMetaData.PushedAuthorizationRequestEndpoint = pushedAuthorizationRequestEndpoint;
+        }
+
         if (udapMetadataConfig.SignedMetadataConfig.RegistrationSigningAlgorithms != null && udapMetadataConfig.SignedMetadataConfig.RegistrationSigningAlgorithms.Count != 0)
         {
             udapMetaData.RegistrationEndpointJwtSigningAlgValuesSupported = udapMetadataConfig.SignedMetadataConfig.RegistrationSigningAlgorithms;
@@ -219,7 +225,7 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
             return null;
         }
 
-        var jwtPayload = new JwtPayLoadExtension(
+        var signedClaims =
             new List<Claim>
             {
                 new Claim(JwtClaimTypes.Issuer, iss),
@@ -230,7 +236,15 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
                 new Claim(UdapConstants.Discovery.AuthorizationEndpoint, udapMetadataConfig.SignedMetadataConfig.AuthorizationEndpoint),
                 new Claim(UdapConstants.Discovery.TokenEndpoint, udapMetadataConfig.SignedMetadataConfig.TokenEndpoint),
                 new Claim(UdapConstants.Discovery.RegistrationEndpoint, udapMetadataConfig.SignedMetadataConfig.RegistrationEndpoint)
-            });
+            };
+
+        // A client only trusts endpoints it finds in signed_metadata, so the PAR endpoint is signed too.
+        if (udapMetaData.PushedAuthorizationRequestEndpoint != null)
+        {
+            signedClaims.Add(new Claim(UdapConstants.Discovery.PushedAuthorizationRequestEndpoint, udapMetaData.PushedAuthorizationRequestEndpoint));
+        }
+
+        var jwtPayload = new JwtPayLoadExtension(signedClaims);
 
         var builder = SignedSoftwareStatementBuilder<ISoftwareStatementSerializer>.Create(certificate, jwtPayload);
 
