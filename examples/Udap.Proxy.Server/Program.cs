@@ -368,7 +368,23 @@ async Task<byte[]?> GetFhirMetadata(ResponseTransformContext responseTransformCo
 
     if (!string.IsNullOrEmpty(body))
     {
-        var capStatement = new FhirJsonDeserializer().Deserialize<CapabilityStatement>(body);
+        // Recoverable matches the Firely 5 FhirJsonParser: the backend's CapabilityStatement is not
+        // validated (Strict, the Firely 6 default, rejects e.g. a missing required element). If it still
+        // cannot be parsed, return it unchanged instead of failing the request.
+        CapabilityStatement capStatement;
+        try
+        {
+            capStatement = new FhirJsonDeserializer(new DeserializerSettings().UsingMode(DeserializationMode.Recoverable))
+                .Deserialize<CapabilityStatement>(body);
+        }
+        catch (Exception ex)
+        {
+            responseTransformContext.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("FhirMetadata")
+                .LogError(ex, "Could not parse the backend CapabilityStatement; returning it unchanged");
+            return Encoding.UTF8.GetBytes(body);
+        }
+
         var securityComponent = new CapabilityStatement.SecurityComponent();
 
         securityComponent.Service.Add(
