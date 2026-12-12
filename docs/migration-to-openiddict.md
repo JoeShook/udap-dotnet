@@ -222,7 +222,7 @@ All example auth servers need their startup rewritten:
 | `ISecretValidator` | `IOpenIddictServerHandler<ValidateTokenRequestContext>` handler |
 | `ICustomTokenRequestValidator` | `IOpenIddictServerHandler<ValidateTokenRequestContext>` handler |
 | `ICustomAuthorizeRequestValidator` (PAR) | Handler on the pushed authorization endpoint's validation event (OpenIddict 6.1+; enable with `SetPushedAuthorizationEndpointUris`) |
-| `PushedAuthorizationRequests` table | OpenIddict stores pushed requests itself; confirm where before porting (not verified here) |
+| `PushedAuthorizationRequests` table | No separate table. Since 6.1.0 a pushed request is a "request token" persisted in OpenIddict's tokens table with the other tokens (6.1.0 release notes) |
 | `ITokenService` | `IOpenIddictTokenManager` |
 | `IProfileService` | `IOpenIddictServerHandler<HandleUserInfoRequestContext>` handler or claims transformation |
 | `IIdentityServerInteractionService` | No direct equivalent — use ASP.NET Core auth + `IOpenIddictAuthorizationManager` |
