@@ -180,6 +180,21 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
             udapMetaData.UdapCertificationsRequired = udapMetadataConfig.UdapCertificationsRequired;
         }
 
+        if (udapMetadataConfig.UdapAuthorizationExtensionsSupported != null && udapMetadataConfig.UdapAuthorizationExtensionsSupported.Count != 0)
+        {
+            udapMetaData.UdapAuthorizationExtensionsSupported = udapMetadataConfig.UdapAuthorizationExtensionsSupported;
+        }
+
+        if (udapMetadataConfig.UdapAuthorizationExtensionsRequired != null && udapMetadataConfig.UdapAuthorizationExtensionsRequired.Count != 0)
+        {
+            udapMetaData.UdapAuthorizationExtensionsRequired = udapMetadataConfig.UdapAuthorizationExtensionsRequired;
+        }
+
+        if (udapMetadataConfig.ScopesSupported != null && udapMetadataConfig.ScopesSupported.Count != 0)
+        {
+            udapMetaData.ScopesSupported = udapMetadataConfig.ScopesSupported;
+        }
+
         var certificate = await Load(udapMetadataConfig, baseUrl, token);
 
         if (certificate == null)
@@ -192,6 +207,17 @@ public class UdapMetaDataBuilder<TUdapMetadataOptions, TUdapMetadata>
         var now = DateTime.UtcNow;
 
         var (iss, sub) = ResolveIssuer(baseUrl, certificate);
+
+        // SSRAA 3.0.0: a FHIR base URL has no trailing slash. The iss is the certificate SAN verbatim, so a SAN
+        // ending in "/" cannot be advertised; fix the certificate rather than trimming the iss.
+        if (options.SsraaVersion.ForbidsBaseUrlTrailingSlash() && iss.EndsWith('/'))
+        {
+            _logger.LogError(
+                "Cannot sign UDAP metadata: the FHIR base URL (signing certificate URI SAN) {Issuer} ends in '/', which SSRAA {SsraaVersion} forbids. " +
+                "Issue a certificate whose SAN has no trailing slash, or set SsraaVersion to V2_0 or V1_1 in the UDAP metadata options",
+                iss, options.SsraaVersion);
+            return null;
+        }
 
         var jwtPayload = new JwtPayLoadExtension(
             new List<Claim>
