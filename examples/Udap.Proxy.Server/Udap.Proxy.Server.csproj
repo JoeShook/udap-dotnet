@@ -30,6 +30,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(GCPDeploy)' == 'true'">
+    <PackageReference Include="Serilog.Extensions.Logging" />
     <PackageReference Include="Udap.CdsHooks.Endpoint" Version="0.9.*" />
     <PackageReference Include="Udap.Metadata.Server" Version="0.9.*" />
     <PackageReference Include="Udap.Smart.Metadata" Version="0.9.*" />
