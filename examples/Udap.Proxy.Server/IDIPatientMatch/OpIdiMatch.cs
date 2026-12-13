@@ -87,7 +87,10 @@ public class OpIdiMatch : IFhirOperation
                 context.HttpContext.RequestServices.GetRequiredService<ILogger<OpIdiMatch>>(),
                 cancellationToken: cancellationToken);
             var request = new HttpRequestMessage(HttpMethod.Get, searchUrl);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", resolveAccessToken);
+            if (!string.IsNullOrEmpty(resolveAccessToken))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", resolveAccessToken);
+            }
             var response = await _httpClient.SendAsync(request, cancellationToken);
             response.EnsureSuccessStatusCode();
 
