@@ -10,6 +10,7 @@
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityModel;
 using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Stores;
 using Microsoft.Extensions.Logging;
 using Udap.Server.Configuration;
 using Udap.Server.Storage;
@@ -25,6 +26,7 @@ public class UdapDynamicClientRegistrationProcessor : IUdapDynamicClientRegistra
     private readonly IUdapClientRegistrationStore _store;
     private readonly ServerSettings _serverSettings;
     private readonly ILogger<UdapDynamicClientRegistrationProcessor> _logger;
+    private readonly IPersistedGrantStore? _persistedGrantStore;
 
     public UdapDynamicClientRegistrationProcessor(
         IUdapClientRegistrationStore store,
@@ -34,6 +36,20 @@ public class UdapDynamicClientRegistrationProcessor : IUdapDynamicClientRegistra
         _store = store;
         _serverSettings = serverSettings;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// With an <see cref="IPersistedGrantStore"/>, cancelling a registration also removes the cancelled client's
+    /// persisted grants (refresh tokens, reference tokens, authorization codes and consent).
+    /// </summary>
+    public UdapDynamicClientRegistrationProcessor(
+        IUdapClientRegistrationStore store,
+        ServerSettings serverSettings,
+        ILogger<UdapDynamicClientRegistrationProcessor> logger,
+        IPersistedGrantStore persistedGrantStore)
+        : this(store, serverSettings, logger)
+    {
+        _persistedGrantStore = persistedGrantStore;
     }
 
     /// <inheritdoc />
@@ -128,14 +144,16 @@ public class UdapDynamicClientRegistrationProcessor : IUdapDynamicClientRegistra
         // Cancel registration (empty grant types)
         if (client.AllowedGrantTypes.Count == 0)
         {
-            var numberOfClientsRemoved = await _store.CancelRegistration(client, cancellationToken);
+            var cancelled = await _store.CancelRegistrationWithClientIds(client, cancellationToken);
             client.ClientId = "removed";
             context.Client = client;
 
-            if (numberOfClientsRemoved == 0)
+            if (cancelled.Count == 0)
             {
                 return UdapDynamicClientRegistrationProcessorResult.CancellationFailed();
             }
+
+            await RemovePersistedGrants(cancelled.ClientIds, cancellationToken);
 
             return UdapDynamicClientRegistrationProcessorResult.Cancelled();
         }
@@ -193,5 +211,31 @@ public class UdapDynamicClientRegistrationProcessor : IUdapDynamicClientRegistra
             client.ClientId);
 
         return UdapDynamicClientRegistrationProcessorResult.Success(upsertFlag);
+    }
+
+    /// <summary>
+    /// Removes the grants stored for cancelled clients (RFC 7592 section 2.3: the server SHOULD invalidate a deleted
+    /// client's grants and tokens). The clients are already gone, so their tokens are refused either way; a
+    /// failure here leaves rows that expire on their own and does not undo the cancellation.
+    /// </summary>
+    private async Task RemovePersistedGrants(IReadOnlyCollection<string> clientIds, CancellationToken cancellationToken)
+    {
+        if (_persistedGrantStore == null || clientIds.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var clientId in clientIds)
+        {
+            try
+            {
+                await _persistedGrantStore.RemoveAllAsync(new PersistedGrantFilter { ClientId = clientId }, cancellationToken);
+                _logger.LogInformation("Removed persisted grants of cancelled client: {ClientId}", clientId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not remove persisted grants of cancelled client: {ClientId}", clientId);
+            }
+        }
     }
 }
