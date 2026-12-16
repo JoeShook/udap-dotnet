@@ -71,6 +71,9 @@ public static class SeedDataAuthServer
 
         var udapContext = serviceScope.ServiceProvider.GetRequiredService<UdapDbContext>();
         await udapContext.Database.MigrateAsync();
+
+        // The users of the example servers (ASP.NET Core Identity).
+        await IdentitySchema.MigrateAsync(connectionString);
         
 
         var clientRegistrationStore = serviceScope.ServiceProvider.GetRequiredService<IUdapClientRegistrationStore>();
