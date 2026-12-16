@@ -136,6 +136,14 @@ public static class UdapConstants
         public const string ES256 = "ES256";
         public const string ES384 = "ES384";
         public const string ES512 = "ES512";
+
+        /// <summary>
+        /// ML-DSA (FIPS 204), the post-quantum signature algorithm, at its three parameter sets. The JOSE names
+        /// are those of RFC 9964. UDAP does not define them: a community opts in by issuing ML-DSA certificates.
+        /// </summary>
+        public const string MLDSA44 = "ML-DSA-44";
+        public const string MLDSA65 = "ML-DSA-65";
+        public const string MLDSA87 = "ML-DSA-87";
     }
 
     public static class Discovery
