@@ -238,6 +238,11 @@ namespace Udap.Server.Storage.Stores
 
         public async Task<int> CancelRegistration(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
         {
+            return (await CancelRegistrationWithClientIds(client, token)).Count;
+        }
+
+        public async Task<CancelledRegistrations> CancelRegistrationWithClientIds(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
+        {
             //TODO: combine into one query
             var iss = client.ClientSecrets
                 .SingleOrDefault(cs => cs.Type == UdapServerConstants.SecretTypes.UDAP_SAN_URI_ISS_NAME)
@@ -275,10 +280,10 @@ namespace Udap.Server.Storage.Stores
                 }
 
                 await _dbContext.SaveChangesAsync(token);
-                return clientsFound.Count;
+                return new CancelledRegistrations(clientsFound.Count, clientsFound.Select(c => c.ClientId).ToList());
             }
 
-            return 0;
+            return new CancelledRegistrations(0, []);
         }
 
         public async Task<IEnumerable<Anchor>> GetAnchors(string? community, CancellationToken token = default)

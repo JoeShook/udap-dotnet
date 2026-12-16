@@ -74,6 +74,20 @@ public interface IUdapClientRegistrationStore
     /// <returns>The number of clients deleted</returns>
     Task<int> CancelRegistration(Duende.IdentityServer.Models.Client client, CancellationToken token = default);
 
+    /// <summary>
+    /// <see cref="CancelRegistration"/>, also returning the <c>client_id</c> of every client it removed, so the
+    /// caller can remove what else is stored under those ids (persisted grants).
+    /// The default implementation calls <see cref="CancelRegistration"/> and reports no ids; stores should
+    /// override it.
+    /// </summary>
+    /// <param name="client"></param>
+    /// <param name="token"></param>
+    /// <returns>The number of clients deleted and their client_ids</returns>
+    async Task<CancelledRegistrations> CancelRegistrationWithClientIds(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
+    {
+        return new CancelledRegistrations(await CancelRegistration(client, token), []);
+    }
+
     Task<IEnumerable<Anchor>> GetAnchors(string? community, CancellationToken token = default);
 
     Task<IEnumerable<X509Certificate2>?> GetCommunityCertificates(long communityId, CancellationToken token = default);
@@ -90,3 +104,13 @@ public interface IUdapClientRegistrationStore
 
     Task<ICollection<Duende.IdentityServer.Models.Secret>?> RolloverClientSecrets(ParsedSecret secret, CancellationToken token = default);
 }
+
+/// <summary>
+/// The result of <see cref="IUdapClientRegistrationStore.CancelRegistrationWithClientIds"/>.
+/// </summary>
+/// <param name="Count">The number of clients deleted.</param>
+/// <param name="ClientIds">
+/// The client_id of each deleted client. Empty when the store does not report them, even if
+/// <paramref name="Count"/> is not zero.
+/// </param>
+public sealed record CancelledRegistrations(int Count, IReadOnlyCollection<string> ClientIds);

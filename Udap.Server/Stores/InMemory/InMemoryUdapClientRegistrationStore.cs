@@ -235,7 +235,12 @@ public class InMemoryUdapClientRegistrationStore : IUdapClientRegistrationStore
             .FirstOrDefault());
     }
 
-    public Task<int> CancelRegistration(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
+    public async Task<int> CancelRegistration(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
+    {
+        return (await CancelRegistrationWithClientIds(client, token)).Count;
+    }
+
+    public Task<CancelledRegistrations> CancelRegistrationWithClientIds(Duende.IdentityServer.Models.Client client, CancellationToken token = default)
     {
 
         var iss = client.ClientSecrets
@@ -270,10 +275,12 @@ public class InMemoryUdapClientRegistrationStore : IUdapClientRegistrationStore
                 _clients.Remove(clientFound);
             }
 
-            return Task.FromResult(clientsFound.Count);
+            return Task.FromResult(new CancelledRegistrations(
+                clientsFound.Count,
+                clientsFound.Select(c => c.ClientId).ToList()));
         }
 
-        return Task.FromResult(0);
+        return Task.FromResult(new CancelledRegistrations(0, []));
     }
 
     public Task<IEnumerable<Anchor>> GetAnchors(string? community, CancellationToken token = default)

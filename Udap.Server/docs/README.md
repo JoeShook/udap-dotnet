@@ -350,6 +350,17 @@ UDAP allows certificate rotation without re-registration. When a client authenti
 
 Rollover only occurs if the new certificate is currently valid (`NotBefore < now < NotAfter`). Existing PKI chain validation against community trust anchors is unchanged; rollover is purely a metadata update.
 
+### Cancelling a registration
+
+A client cancels its registration by registering again with an empty `grant_types` array. The server then:
+
+- removes the client, so its `client_id` is refused at the authorization and token endpoints. A refresh token gets `invalid_client`, and IdentityServer rejects an access token whose client is gone (for example at the userinfo endpoint).
+- removes the client's persisted grants through IdentityServer's `IPersistedGrantStore`: refresh tokens, reference tokens, authorization codes and remembered consent. This follows RFC 7592 section 2.3; UDAP and SSRAA do not say what happens to a cancelled client's tokens.
+
+A resource server that validates a JWT access token itself, without introspection, accepts it until it expires. Keep access token lifetimes short if that matters.
+
+A custom `IUdapClientRegistrationStore` should override `CancelRegistrationWithClientIds` and return the `client_id` of each client it removed. The default implementation calls `CancelRegistration` and reports no ids, so no grants are removed.
+
 ### What is NOT stored
 
 - The client's **private key** — only the public certificate is stored

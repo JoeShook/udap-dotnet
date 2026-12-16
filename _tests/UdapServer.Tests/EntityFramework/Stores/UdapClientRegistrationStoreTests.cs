@@ -246,8 +246,12 @@ public class UdapClientRegistrationStoreTests : StorageFixture<UdapClientRegistr
 
             var store = new UdapClientRegistrationStore(context,
                 Substitute.For<ILogger<UdapClientRegistrationStore>>());
-            var result = await store.CancelRegistration(testClient_community1);
-            Assert.Equal(1, result);
+            var result = await store.CancelRegistrationWithClientIds(testClient_community1);
+            Assert.Equal(1, result.Count);
+            Assert.Equal(testClient_community1.ClientId, Assert.Single(result.ClientIds));
+
+            // Nothing left to cancel
+            Assert.Equal(0, await store.CancelRegistration(testClient_community1));
 
             // Client 1 is deleted
             var client = await store.GetClient(testClient_community1);
