@@ -24,6 +24,9 @@ builder.Services.AddUdapUI(options =>
 builder.Services.AddTransient<IUdapUserStore, MyUserStore>();
 ```
 
+For ASP.NET Core Identity the store is already written: see the
+[Udap.UI.AspNetIdentity](https://www.nuget.org/packages/Udap.UI.AspNetIdentity) package.
+
 | Service | Use it for |
 |---|---|
 | `IUdapLoginService` | Login page model (providers, UDAP `idp` hint, local-login rules), credential sign-in, cancel, and `SignInUserAsync` for an already-verified user (passkey, registration). |

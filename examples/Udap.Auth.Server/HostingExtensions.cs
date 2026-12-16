@@ -28,6 +28,7 @@ using Udap.Server.Storage.DbContexts;
 using Udap.Tefca.Model;
 using Udap.Tefca.Server;
 using Udap.UI;
+using Udap.UI.AspNetIdentity;
 using Udap.UI.Pages.Account.Login;
 
 namespace Udap.Auth.Server;
@@ -70,6 +71,17 @@ internal static class HostingExtensions
         // SecuredControls Auth: this server's own sign-in, consent, sign-out and error pages (Pages/) call the
         // Udap.UI interaction services. The library's developer pages (grants, diagnostics...) still render.
         builder.Services.AddUdapUI();
+
+        // The users sign in against ASP.NET Core Identity, kept in the same database (AspNetUsers...).
+        // TestUsers seeds the two demo users at startup; see ConfigurePipeline.
+        builder.Services.AddUdapAspNetIdentity(b =>
+            _ = provider switch
+            {
+                "Sqlite" => b.UseSqlite(connectionString),
+                "SqlServer" => b.UseSqlServer(connectionString),
+                "Pgsql" => b.UseNpgsql(connectionString),
+                _ => throw new Exception($"Unsupported provider: {provider}")
+            });
 
         // Login page helper: one sign-in row per test user (alice, bob) so testers need not remember credentials.
         builder.Services.AddLoginTestAccounts(TestUsers.Users);
@@ -202,9 +214,7 @@ internal static class HostingExtensions
 
             identityServer
                 .AddResourceStore<ResourceStore>()
-                .AddClientStore<ClientStore>()
-                //TODO remove
-                .AddTestUsers(TestUsers.Users);
+                .AddClientStore<ClientStore>();
                 // .AddIdentityProviderStore<UdapIdentityProviderStore>();  // last to register wins. Uhg!
 
         //
@@ -346,6 +356,8 @@ internal static class HostingExtensions
         app.UseAuthorization();
         app.MapRazorPages().RequireAuthorization();
         app.MapVersion();
+
+        app.Services.SeedUdapTestUsersAsync(TestUsers.Users, createTablesIfMissing: app.Configuration.GetValue("provider", "Pgsql") == "Sqlite").GetAwaiter().GetResult();
 
         return app;
     }
