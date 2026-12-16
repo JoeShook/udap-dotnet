@@ -210,6 +210,14 @@ jobs:
           if curl -fsS --max-time 20 "$SMOKE_URL" | jq -e . >/dev/null 2>&1; then
             serving=$(curl -fsS --max-time 20 "$version_url" | jq -r '.version // empty' 2>/dev/null)
             if [ "$serving" = "$VERSION" ]; then
+              # Post-quantum keys need OpenSSL 3.5 or newer in the image; /version says what the server found.
+              missing=$(curl -fsS --max-time 20 "$version_url" | jq -r '(.platform.postQuantumMissing // ["platform not reported"]) | join(", ")')
+              if [ -n "$missing" ]; then
+                msg="$SERVICE serves $VERSION without post-quantum support ($missing). $rollback"
+                echo "::error::$msg"
+                echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
               echo "$SMOKE_URL answers with JSON, and $version_url reports $VERSION."
               curl -fsS --max-time 20 "$version_url" | jq . | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
