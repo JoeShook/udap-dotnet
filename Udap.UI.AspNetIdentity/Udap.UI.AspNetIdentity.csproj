@@ -18,9 +18,8 @@
 
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
 
-    <!-- No release on nuget.org to compare with yet. Remove this line after the first release, so the
-         baseline in Common.props applies. -->
-    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
+    <!-- First released as 0.9.38, later than the baseline in Common.props. -->
+    <PackageValidationBaselineVersion>0.9.38</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>
