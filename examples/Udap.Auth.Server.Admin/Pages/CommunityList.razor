@@ -5,13 +5,20 @@
 
 @inject ISnackbar Snackbar
 
+<PageTitle>Communities</PageTitle>
+
+@if (_loadError != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The communities could not be read: @_loadError</MudAlert>
+}
+
 <MudTable Items="@Communities" Dense="@false" Hover="@true" ReadOnly="@false" CanCancelEdit="@true"
           Filter="new Func<Community,bool>(FilterFunc)"
           SortLabel="Sort By" CommitEditTooltip="Commit Edit"
           OnCommitEditClick="@(() => Snackbar.Add("Commit Edit Handler Invoked"))"
           RowEditPreview="BackupItem"
           RowEditCancel="ResetItemToOriginalValues"
-          RowEditCommit="ItemHasBeenCommitted"
+          RowEditCommit="CommitRow"
           IsEditRowSwitchingBlocked="@true"
           ApplyButtonPosition="@TableApplyButtonPosition.Start">
   <ToolBarContent>

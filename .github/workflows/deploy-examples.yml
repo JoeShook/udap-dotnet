@@ -3,6 +3,7 @@
 #   auth-server/v0.9.28.1   examples/Udap.Auth.Server        → udap-auth-server       (securedcontrols.net)
 #   idp/v0.9.28.1           examples/Udap.Identity.Provider  → udap-idenity-provider  (idp1.securedcontrols.net)
 #   proxy-server/v0.9.28.1  examples/Udap.Proxy.Server       → udap-proxy-server       (fhirlabs.net)
+#   auth-admin/v0.9.28.1    examples/Udap.Auth.Server.Admin  → udap-auth-admin         (behind Identity-Aware Proxy)
 #
 #   git tag auth-server/v0.9.28.1 && git push origin auth-server/v0.9.28.1
 #
@@ -15,6 +16,12 @@
 # never in git) in place from a private bucket and runs `gcloud builds submit` with the server's cloudbuild.yaml,
 # so the image, its .gcloudignore and the service's settings are exactly those of a manual deploy. The smoke job
 # checks the live service afterwards.
+#
+# auth-admin differs in two ways. It has no untracked files, so nothing is copied from the bucket. And it only
+# answers users signed in through Identity-Aware Proxy, which this workflow is not: instead of calling the app,
+# the deploy job checks that Cloud Run serves the new image (the app refuses to start on a missing connection
+# string or an open access configuration, which fails the deploy), and the smoke job checks that an anonymous
+# request to the repository variable AUTH_ADMIN_URL, when set, is turned away.
 #
 # One-time setup: tools/gcp-github-deploy-setup.sh (Workload Identity Federation, no stored keys) and
 # tools/upload-deploy-files.sh <server> for each server. Repository variables: GCP_WIF_PROVIDER, GCP_DEPLOY_SA.
@@ -30,12 +37,14 @@ on:
     - "idp/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
     - "proxy-server/v[0-9]+.[0-9]+.[0-9]+"
     - "proxy-server/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
+    - "auth-admin/v[0-9]+.[0-9]+.[0-9]+"
+    - "auth-admin/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       server:
         description: "Server to deploy"
         type: choice
-        options: [ auth-server, idp, proxy-server ]
+        options: [ auth-server, idp, proxy-server, auth-admin ]
       version:
         description: "Version to tag the image with, e.g. 0.9.28.1"
         required: true
@@ -59,6 +68,7 @@ jobs:
       directory: ${{ steps.server.outputs.directory }}
       service: ${{ steps.server.outputs.service }}
       smoke_url: ${{ steps.server.outputs.smoke_url }}
+      deploy_files: ${{ steps.server.outputs.deploy_files }}
     steps:
     - name: Work out the server and version
       id: server
@@ -77,7 +87,9 @@ jobs:
           exit 1
         fi
 
-        # smoke_url: a public page the new revision must answer with JSON.
+        # smoke_url: a public page the new revision must answer with JSON. Empty for a server that answers
+        # nobody anonymously. deploy_files: whether the server has untracked files in the bucket.
+        deploy_files=true
         case "$server" in
           auth-server)
             directory=examples/Udap.Auth.Server; service=udap-auth-server
@@ -88,6 +100,9 @@ jobs:
           proxy-server)
             directory=examples/Udap.Proxy.Server; service=udap-proxy-server
             smoke_url=https://fhirlabs.net/fhir/r4/.well-known/udap ;;
+          auth-admin)
+            directory=examples/Udap.Auth.Server.Admin; service=udap-auth-admin
+            smoke_url=; deploy_files=false ;;
           *)
             echo "::error::'$server' is not a server this workflow deploys"
             exit 1 ;;
@@ -96,6 +111,7 @@ jobs:
         {
           echo "server=$server"; echo "version=$ver"
           echo "directory=$directory"; echo "service=$service"; echo "smoke_url=$smoke_url"
+          echo "deploy_files=$deploy_files"
         } >> "$GITHUB_OUTPUT"
         echo "Deploying $server ($directory → $service) version $ver"
 
@@ -138,6 +154,7 @@ jobs:
 
     # Certificates, keys and other files the build needs that are not in git. Only names are listed, never contents.
     - name: Put the untracked files in place
+      if: needs.prepare.outputs.deploy_files == 'true'
       run: |
         gcloud storage rsync --recursive "$DEPLOY_FILES_BUCKET/$SERVER" "$DIRECTORY" --project "$GCP_PROJECT"
         echo "Files from $DEPLOY_FILES_BUCKET/$SERVER:"
@@ -169,6 +186,28 @@ jobs:
       if: always()
       run: git clean -fdx -- "$DIRECTORY"
 
+    # A server with no public page cannot be asked for its version. Ask Cloud Run instead: the newest revision
+    # is ready (so the app started), runs this version's image and gets the traffic.
+    - name: Check the revision Cloud Run serves
+      if: needs.prepare.outputs.smoke_url == ''
+      run: |
+        describe() {
+          gcloud run services describe "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" --format="value($1)"
+        }
+        image=$(describe 'spec.template.spec.containers[0].image')
+        created=$(describe 'status.latestCreatedRevisionName')
+        ready=$(describe 'status.latestReadyRevisionName')
+        serving=$(describe 'status.traffic[0].revisionName')
+        echo "Image: $image"
+        echo "Newest revision: $created, newest ready revision: $ready, serving: $serving"
+        if [ "${image##*:}" != "$VERSION" ] || [ -z "$created" ] || [ "$created" != "$ready" ] || [ "$serving" != "$ready" ]; then
+          msg="$SERVICE is not serving $VERSION: image $image, newest revision $created, ready $ready, serving $serving."
+          echo "::error::$msg"
+          echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        echo "$SERVICE serves $VERSION ($ready)." | tee -a "$GITHUB_STEP_SUMMARY"
+
     - name: Summary
       env:
         PREVIOUS: ${{ steps.previous.outputs.revision }}
@@ -193,6 +232,7 @@ jobs:
   # ---------------------------------------------------------------------------
   smoke:
     needs: [ prepare, deploy ]
+    if: needs.prepare.outputs.smoke_url != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -230,3 +270,42 @@ jobs:
         echo "::error::$msg"
         echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
         exit 1
+
+  # ---------------------------------------------------------------------------
+  # A server behind Identity-Aware Proxy: the deploy job already checked the
+  # revision. Here, an anonymous request must NOT get a page: IAP redirects it
+  # to Google sign-in (302) or refuses it (401/403). A 2xx means the protection
+  # is off, which turns the run red.
+  # ---------------------------------------------------------------------------
+  smoke-protected:
+    needs: [ prepare, deploy ]
+    if: needs.prepare.outputs.smoke_url == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Check that anonymous requests are turned away
+      env:
+        PROTECTED_URL: ${{ vars.AUTH_ADMIN_URL }}
+        SERVICE: ${{ needs.prepare.outputs.service }}
+      run: |
+        if [ -z "$PROTECTED_URL" ]; then
+          echo "::notice::Repository variable AUTH_ADMIN_URL is not set: the anonymous-access check was skipped."
+          exit 0
+        fi
+        failed=0
+        for path in "" "_blazor/negotiate?negotiateVersion=1" "version"; do
+          url="${PROTECTED_URL%/}/$path"
+          status=$(curl -sS -o /dev/null --max-time 20 -w '%{http_code}' "$url" || echo 000)
+          echo "$url → $status"
+          case "$status" in
+            302|401|403) ;;
+            *) failed=1 ;;
+          esac
+        done
+        if [ "$failed" = 1 ]; then
+          msg="$SERVICE answered an anonymous request with something other than a sign-in redirect or a refusal. Check Identity-Aware Proxy on $PROTECTED_URL."
+          echo "::error::$msg"
+          echo "### :x: $msg" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        echo "$PROTECTED_URL turns anonymous requests away." | tee -a "$GITHUB_STEP_SUMMARY"

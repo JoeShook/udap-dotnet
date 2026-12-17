@@ -1,4 +1,19 @@
-﻿<MudNavMenu>
-    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Home</MudNavLink>
-    <MudNavLink Href="CommunityList" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.List">Manage Communities</MudNavLink>
+<MudNavMenu>
+    @foreach (var item in Items)
+    {
+        <MudNavLink Href="@item.Href" Match="@item.Match" Icon="@item.Icon">@item.Title</MudNavLink>
+    }
 </MudNavMenu>
+
+@code {
+    private record NavItem(string Title, string Href, string Icon, NavLinkMatch Match = NavLinkMatch.Prefix);
+
+    // One line per page: add a page's entry here.
+    private static readonly NavItem[] Items =
+    [
+        new("Overview", "", Icons.Material.Filled.Dashboard, NavLinkMatch.All),
+        new("Communities", "CommunityList", Icons.Material.Filled.Groups),
+        new("Registered clients", "Clients", Icons.Material.Filled.Apps),
+        new("Tiered registrations", "TieredClients", Icons.Material.Filled.Hub)
+    ];
+}

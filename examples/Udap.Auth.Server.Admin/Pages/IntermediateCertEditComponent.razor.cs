@@ -21,7 +21,7 @@ namespace Udap.Auth.Server.Admin.Pages;
 
 public partial class IntermediateCertEditComponent
 {
-    [Inject] ApiService ApiService { get; set; } = null!;
+    [Inject] AdminDataService AdminData { get; set; } = null!;
 
     [Inject] CommunityState CommunityState { get; set; } = null!;
 
@@ -85,20 +85,35 @@ public partial class IntermediateCertEditComponent
         _intermediateCertificateRowIsInEditMode = true;
     }
 
-    private void ItemHasBeenCommitted(object intermediateCertificate)
+    // MudTable's RowEditCommit is a synchronous callback: start the save on the renderer's context and
+    // report a failure here, where nothing awaits it.
+    private void CommitRow(object row) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await ItemHasBeenCommitted(row);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Not saved: {ex.GetBaseException().Message}", MudBlazor.Severity.Error);
+            AddEditionEvent($"RowEditCommit event: save failed: {ex.GetBaseException().Message}");
+        }
+    });
+
+    private async Task ItemHasBeenCommitted(object intermediateCertificate)
     {
         var intermediateCertificateView = (IntermediateCertificate)intermediateCertificate;
 
         if (intermediateCertificateView.Id > 0)
         {
-            UpdateRecord(intermediateCertificateView);
+            await UpdateRecord(intermediateCertificateView);
         }
         else
         {
             intermediateCertificateView.BeginDate = intermediateCertificateView.Certificate?.NotBefore;
             intermediateCertificateView.EndDate = intermediateCertificateView.Certificate?.NotAfter;
             // intermediateCertificateView.Anchor = _
-            var resultIntermediateCertificate = ApiService.Save(intermediateCertificateView).GetAwaiter().GetResult();
+            var resultIntermediateCertificate = await AdminData.Save(intermediateCertificateView);
             AddEditionEvent($"RowEditCommit event: Adding intermediate certificate {intermediateCertificateView.Name} committed");
             _intermediateCertificateRowInEdit.Id = resultIntermediateCertificate.Id; //bind up the new id...
         }
@@ -107,9 +122,9 @@ public partial class IntermediateCertEditComponent
         StateHasChanged();
     }
 
-    private void UpdateRecord(IntermediateCertificate intermediateCertificateView)
+    private async Task UpdateRecord(IntermediateCertificate intermediateCertificateView)
     {
-        ApiService.Update(intermediateCertificateView).GetAwaiter().GetResult();
+        await AdminData.Update(intermediateCertificateView);
         AddEditionEvent($"RowEditCommit event: Updating intermediate certificate {intermediateCertificateView.Name} committed");
     }
 
@@ -163,7 +178,7 @@ public partial class IntermediateCertEditComponent
     {
         if (await Js.InvokeAsync<bool>("confirm", $"Do you want to delete the {intermediateCertificate.Name} Record?"))
         {
-            await ApiService.DeleteIntermediateCertificate(intermediateCertificate.Id);
+            await AdminData.DeleteIntermediateCertificate(intermediateCertificate.Id);
 
             if (true)
             {
