@@ -71,5 +71,13 @@ public class UdapConfigurationStoreOptions : ConfigurationStoreOptions
     /// The client.
     /// </value>
     public TableConfiguration CommunityCertificationAssociate { get; set; } = new TableConfiguration("UdapCommunityCertification");
+
+    /// <summary>
+    /// Gets or sets the ClientCertificate table configuration.
+    /// </summary>
+    /// <value>
+    /// The certificates registered clients have used.
+    /// </value>
+    public TableConfiguration ClientCertificate { get; set; } = new TableConfiguration("UdapClientCertificates");
 }
 

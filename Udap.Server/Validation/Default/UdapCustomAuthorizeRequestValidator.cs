@@ -18,6 +18,7 @@ using Udap.Model;
 using Udap.Model.UdapAuthenticationExtensions;
 using Udap.Server.Configuration;
 using Udap.Server.Storage;
+using Udap.Server.Storage.Extensions;
 
 namespace Udap.Server.Validation.Default;
 
@@ -119,9 +120,9 @@ public class UdapCustomAuthorizeRequestValidator : ICustomAuthorizeRequestValida
             ClientAssertionToken = jwtToken,
             ClientId = request.ClientId ?? string.Empty,
             Extensions = extensions,
-            CommunityId = SecretValue(request.Client, UdapServerConstants.SecretTypes.UDAP_COMMUNITY),
+            CommunityId = request.Client.GetUdapCommunityId(),
             GrantType = OidcConstants.GrantTypes.AuthorizationCode,
-            SanUri = SecretValue(request.Client, UdapServerConstants.SecretTypes.UDAP_SAN_URI_ISS_NAME),
+            SanUri = request.Client.GetUdapIssuer(),
             RequestedScopes = request.RequestedScopes
         });
 
@@ -161,13 +162,8 @@ public class UdapCustomAuthorizeRequestValidator : ICustomAuthorizeRequestValida
         context.Result = new AuthorizeRequestValidationResult(request, error, errorDescription);
     }
 
-    private static string? SecretValue(Duende.IdentityServer.Models.Client client, string type)
-    {
-        return client.ClientSecrets.FirstOrDefault(s => s.Type == type)?.Value;
-    }
-
     private static bool IsUdapClient(Duende.IdentityServer.Models.Client client)
     {
-        return client.ClientSecrets.Any(s => s.Type == UdapServerConstants.SecretTypes.UDAP_SAN_URI_ISS_NAME);
+        return client.IsUdapClient();
     }
 }
