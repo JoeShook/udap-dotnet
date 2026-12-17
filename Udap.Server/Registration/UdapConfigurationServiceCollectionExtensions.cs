@@ -28,6 +28,7 @@ using Udap.Server.Hosting;
 using Udap.Server.Registration;
 using Udap.Server.Validation;
 using Udap.Server.Validation.Default;
+using Udap.Model.Statement;
 
 //
 // See reason for Microsoft.Extensions.DependencyInjection namespace
@@ -160,6 +161,12 @@ public static class UdapConfigurationServiceCollectionExtensions
 
             foreach (var issued in certStore.IssuedCertificates)
             {
+                // IdentityServer has no ML-DSA token signing; such a certificate still signs UDAP artifacts.
+                if (MlDsaSigningAlgorithm.ForCertificate(issued.Certificate) != null)
+                {
+                    continue;
+                }
+
                 if (issued.Certificate.GetECDsaPublicKey() != null)
                 {
                     AddEcdsaSigningCredentialStore(issued, udapMetadataOptions, signingCredentialStore);
@@ -184,6 +191,12 @@ public static class UdapConfigurationServiceCollectionExtensions
 
             foreach (var issued in certStore.IssuedCertificates)
             {
+                // IdentityServer has no ML-DSA token signing; such a certificate still signs UDAP artifacts.
+                if (MlDsaSigningAlgorithm.ForCertificate(issued.Certificate) != null)
+                {
+                    continue;
+                }
+
                 if (issued.Certificate.GetECDsaPublicKey() != null)
                 {
                     AddEcdsaValidationKeysStore(issued, udapMetadataOptions, validationKeyStore);

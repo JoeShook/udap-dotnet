@@ -37,6 +37,7 @@ using Udap.Model.Registration;
 using Udap.Server.Configuration;
 using Udap.Server.Validation;
 using Udap.Util.Extensions;
+using Udap.Model.Statement;
 
 namespace Udap.Server.Registration;
 
@@ -167,8 +168,25 @@ public class UdapDynamicClientRegistrationValidator : IUdapDynamicClientRegistra
         var subAltNames = publicCert.GetSubjectAltNames(n => n.TagNo == (int)X509Extensions.GeneralNameType.URI);
         TokenValidationResult? validatedToken;
         var publicKey = publicCert.PublicKey.GetRSAPublicKey();
+        var mlDsaAlgorithm = MlDsaSigningAlgorithm.ForCertificate(publicCert);
 
-        if (publicKey != null)
+        if (mlDsaAlgorithm != null)
+        {
+            validatedToken = await tokenHandler.ValidateTokenAsync(request.SoftwareStatement,
+                new TokenValidationParameters
+                {
+                    RequireSignedTokens = true,
+                    ValidateIssuer = true,
+                    ValidateIssuerSigningKey = true,
+                    ValidIssuers = subAltNames.Select(san => san.Item2).ToArray(),
+                    ValidateAudience = false, // No aud for UDAP metadata
+                    ValidateLifetime = true,
+                    IssuerSigningKey = new X509SecurityKey(publicCert),
+                    // A fixed list rather than the token's own alg header: the one algorithm this ML-DSA key signs with.
+                    ValidAlgorithms = [mlDsaAlgorithm],
+                });
+        }
+        else if (publicKey != null)
         {
             validatedToken = await tokenHandler.ValidateTokenAsync(request.SoftwareStatement,
                 new TokenValidationParameters

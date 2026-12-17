@@ -154,7 +154,11 @@ public class UdapJwtSecretValidator : ISecretValidator
             ValidAlgorithms =
             [
                 UdapConstants.SupportedAlgorithm.RS256, UdapConstants.SupportedAlgorithm.RS384,
-                UdapConstants.SupportedAlgorithm.ES256, UdapConstants.SupportedAlgorithm.ES384
+                UdapConstants.SupportedAlgorithm.ES256, UdapConstants.SupportedAlgorithm.ES384,
+                // Only an ML-DSA key can produce these, and only a client whose certificate chains to one of
+                // the community's anchors gets this far.
+                UdapConstants.SupportedAlgorithm.MLDSA44, UdapConstants.SupportedAlgorithm.MLDSA65,
+                UdapConstants.SupportedAlgorithm.MLDSA87
             ],
 
             ClockSkew = ClockSkew,
