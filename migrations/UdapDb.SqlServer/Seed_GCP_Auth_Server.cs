@@ -72,6 +72,9 @@ public static class Seed_GCP_Auth_Server
         var udapContext = serviceScope.ServiceProvider.GetRequiredService<UdapDbContext>();
         await udapContext.Database.MigrateAsync();
 
+        // Clients registered in the legacy secret layout move to the current one. Safe to repeat.
+        await new UdapClientRegistrationLayoutMigrator(udapContext).MigrateAsync();
+
 
         var clientRegistrationStore = serviceScope.ServiceProvider.GetRequiredService<IUdapClientRegistrationStore>();
         

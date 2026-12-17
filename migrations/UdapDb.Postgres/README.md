@@ -29,4 +29,21 @@ for many environments.  So from Visual Studio you can choose the appropriate env
 - 
 Add the --verbose flag if troubleshooting.
 
+### How to add a later migration
+
+The same two commands with a new name. `UdapDb_ClientCertificates` (the `udap_client_certificates` table) was added with:
+
+   ``` dotnet dotnet-ef migrations add UdapDb_ClientCertificates  -c UdapDbContext -o Migrations/UdapDb   -- --provider=Pgsql ```
+   ``` dotnet dotnet-ef migrations script -c UdapDbContext -o Migrations/UdapDb.sql ```
+
+Neither command connects to a database. `Program.cs` reads the `ConnStrName` environment variable; set it to any name.
+
+### Client registration layout
+
+After applying migrations the seeding code runs `UdapClientRegistrationLayoutMigrator`, which moves clients registered by an
+earlier release from the three legacy secrets to client properties, a thumbprint secret and a `udap_client_certificates` row.
+A server on an earlier release cannot authenticate a converted client, so run this project against a database only when
+every server instance using it is on the release that reads the new layout. See "Client Storage During Registration" in
+`Udap.Server/docs/README.md`.
+
 
