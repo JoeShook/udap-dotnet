@@ -107,6 +107,25 @@ namespace Udap.Server.Extensions
                 associate.ToTable(storeOptions.CommunityCertificationAssociate);
                 associate.HasKey(cc => new { cc.CommunityId, cc.CertificationId });
             });
+
+            modelBuilder.Entity<ClientCertificate>(certificate =>
+            {
+                certificate.ToTable(storeOptions.ClientCertificate);
+                certificate.HasKey(x => x.Id);
+
+                // No foreign key to the client or the community: the history outlives both.
+                certificate.Property(x => x.ClientId).HasMaxLength(200).IsRequired();
+                certificate.Property(x => x.Thumbprint).HasMaxLength(64).IsRequired();
+                // No length limit: a post-quantum certificate is several times the size of an RSA one.
+                certificate.Property(x => x.Certificate).IsRequired();
+                certificate.Property(x => x.Subject).IsRequired();
+                certificate.Property(x => x.Issuer).IsRequired();
+                certificate.Property(x => x.SerialNumber).HasMaxLength(100).IsRequired();
+                certificate.Property(x => x.KeyAlgorithm).HasMaxLength(100).IsRequired();
+
+                // Also serves lookups by ClientId alone.
+                certificate.HasIndex(x => new { x.ClientId, x.Thumbprint }).IsUnique();
+            });
         }
     }
 }

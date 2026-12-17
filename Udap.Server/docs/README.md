@@ -269,24 +269,71 @@ Profile-specific rules for a certification program are added by registering an `
 
 ## Client Storage During Registration
 
-When a client registers via UDAP Dynamic Client Registration, the server creates a Duende IdentityServer `Client` entity with UDAP-specific secrets and properties. Knowing what is stored (and when it is updated) helps with admin tooling and certificate lifecycle management.
+When a client registers via UDAP Dynamic Client Registration, the server creates a Duende IdentityServer `Client` entity with UDAP-specific properties and one secret, and records the client's certificate in a table of its own. Knowing what is stored (and when it is updated) helps with admin tooling and certificate lifecycle management.
 
 ### What is stored
 
 | Storage Type | Duende Type | Key / Type Field | Value | Expiration |
 |-------------|-------------|-----------------|-------|-----------|
-| Client Secret | `ClientSecret` | `UDAP_SAN_URI_ISS_NAME` | The URI Subject Alternative Name (SAN) from the client's X.509 certificate, used as the issuer identity | Certificate `NotAfter` |
-| Client Secret | `ClientSecret` | `UDAP_COMMUNITY` | The community ID (integer as string) the client registered under | Certificate `NotAfter` |
-| Client Secret | `ClientSecret` | `X509CertificateBase64` (`UDAP_X509_CERTIFICATE`) | Base64 DER-encoded public certificate from the client's x5c chain — stored for admin visibility (expiration monitoring, revocation checking) | Certificate `NotAfter` |
+| Client Property | `ClientProperty` | `udap_iss` | The issuer the client registered with: the URI Subject Alternative Name (SAN) of its X.509 certificate | — |
+| Client Property | `ClientProperty` | `udap_community_id` | The community ID (integer as string) the client registered under | — |
+| Client Secret | `ClientSecret` | `UDAP_X509_THUMBPRINT` | SHA-256 thumbprint (uppercase hex, 64 characters) of the client's current certificate | Certificate `NotAfter` |
 | Client Property | `ClientProperty` | `org` | Organization identifier — the query parameter **name** on the registration endpoint (see [Organization / Data Holder scoping](#organization--data-holder-scoping)) | — |
 | Client Property | `ClientProperty` | `data_holder` | Data holder identifier — the query parameter **value** on the registration endpoint (see [Organization / Data Holder scoping](#organization--data-holder-scoping)) | — |
 | Client Property | `ClientProperty` | `community` | The community name (URI) the client registered under — written only when `ServerSettings.IncludeCommunityClaim` is enabled (see [Community Claim](#community-claim)) | — |
 
 Other standard Duende `Client` fields are also populated: `ClientId` (generated), `ClientName`, `AllowedGrantTypes`, `AllowedScopes`, `RedirectUris`, `LogoUri`, `RequirePkce`, `RequireDPoP`, and `Created`.
 
+The issuer and the community are properties, not secrets, because IdentityServer hides expired secrets from secret validators: as secrets they disappeared the day the certificate expired. Read them with the `Client` extension methods `GetUdapIssuer()`, `GetUdapCommunityId()` and `IsUdapClient()` (`Udap.Server.Storage.Extensions`), not from the collections directly.
+
+The thumbprint secret is deliberately not IdentityServer's `X509Thumbprint` type, so no stock IdentityServer secret validator accepts a UDAP client without the UDAP trust-chain and revocation checks. Nothing authenticates against it: at the token endpoint the certificate in the client assertion's `x5c` header is validated against the client's community every time. The secret says which certificate is current, and gives the client the secret IdentityServer requires a confidential client to have.
+
+### Client certificates
+
+The certificate itself is stored in the `UdapClientCertificates` table (`udap.udap_client_certificates` on PostgreSQL), entity `ClientCertificate`, one row for each certificate a client has used. It is not a client secret because IdentityServer limits a secret value to 4000 characters, and a post-quantum (ML-DSA) certificate is about 10,000.
+
+| Column | Value |
+|--------|-------|
+| `ClientId` | The client's `client_id`. Not a foreign key, so the history outlives the client |
+| `Thumbprint` | SHA-256 thumbprint, uppercase hex. Unique per client |
+| `Certificate` | The certificate, PEM encoded |
+| `Subject`, `Issuer`, `SerialNumber` | Read from the certificate |
+| `KeyAlgorithm` | The public key algorithm in readable form, for example `RSA 2048`, `ECDSA P-384`, `ML-DSA-87` |
+| `NotBefore`, `NotAfter` | The certificate's validity period (UTC) |
+| `CommunityId` | The community the client was registered in when it used this certificate |
+| `IsCurrent` | `true` for the certificate in use. A client has at most one |
+| `CreatedUtc`, `RetiredUtc` | When the row was added, and when a newer certificate replaced it or the registration was cancelled |
+
+`IUdapClientRegistrationStore.GetClientCertificates(clientId)` returns a client's rows, current first. The table is created by the `UdapDb_ClientCertificates` migration in `migrations/UdapDb.Postgres` and `migrations/UdapDb.SqlServer`.
+
+### Clients registered by an earlier release
+
+Earlier releases kept all of this in three client secrets:
+
+| Legacy secret type | Value | Now |
+|--------------------|-------|-----|
+| `UDAP_SAN_URI_ISS_NAME` | The issuer | `udap_iss` property |
+| `UDAP_COMMUNITY` | The community ID | `udap_community_id` property |
+| `UDAP_X509_CERTIFICATE` | The certificate, base64 DER | `ClientCertificate` row and `UDAP_X509_THUMBPRINT` secret |
+
+No data migration is required. For this release the server reads a legacy client's issuer and community from those secrets when the properties are missing, and finds it by them when it registers again or cancels. A legacy client is converted the next time it registers or gets a token: its properties and thumbprint secret are written, its stored certificate becomes a `ClientCertificate` row, and the three legacy secrets are removed.
+
+To convert every client at once, run `UdapClientRegistrationLayoutMigrator` (`Udap.Server.Storage.Stores`):
+
+```csharp
+var converted = await new UdapClientRegistrationLayoutMigrator(udapDbContext).MigrateAsync();
+```
+
+It can be run again at any time and does nothing on a database without legacy clients. The seeding programs in `migrations/UdapDb.Postgres` and `migrations/UdapDb.SqlServer` run it after applying migrations.
+
+**Deployment order.** A converted client has no legacy secrets, so a server on an earlier release cannot authenticate it. Apply the `UdapDb_ClientCertificates` migration first, then deploy this release to every instance, and only then run the converter. The same applies to the conversion at registration and token time: while instances of both releases serve the same database, a client converted by a new instance is refused by an old one.
+
+The fallback reads of the legacy secrets will be removed in a later release; the constants stay.
+
+
 ### Client identity matching
 
-A client is uniquely identified by the combination of four values: SAN URI (`UDAP_SAN_URI_ISS_NAME`), community (`UDAP_COMMUNITY`), organization (`org`), and data holder (`data_holder`). When a registration request matches an existing client on all four, the server performs an **upsert** — updating scopes, grant types, redirect URIs, and the stored certificate rather than creating a new client. When any of the four differ, a **new** client (new `client_id`) is created.
+A client is uniquely identified by the combination of four values: SAN URI (`udap_iss`), community (`udap_community_id`), organization (`org`), and data holder (`data_holder`). When a registration request matches an existing client on all four, the server performs an **upsert** — updating scopes, grant types, redirect URIs, and the current certificate rather than creating a new client. When any of the four differ, a **new** client (new `client_id`) is created. A client stored in the legacy layout is matched on its `UDAP_SAN_URI_ISS_NAME` and `UDAP_COMMUNITY` secrets instead of the first two properties.
 
 ### Organization / Data Holder scoping
 
@@ -343,18 +390,23 @@ another") is the usual cause.
 
 ### Certificate rollover
 
-UDAP allows certificate rotation without re-registration. When a client authenticates at the token endpoint with a new certificate (different from the one used at registration), `UdapJwtSecretValidator` invokes `RolloverClientSecrets`. This updates:
+UDAP allows certificate rotation without re-registration. A client may authenticate at the token endpoint with a certificate other than the one it registered with, as long as that certificate carries the registered issuer (`udap_iss`) as a URI SAN and passes chain and revocation validation against the client's community. `UdapJwtSecretValidator` reads the issuer and community from the store (`IUdapClientRegistrationStore.GetUdapRegistration`), so an expired thumbprint secret does not stop the client.
 
-- The `Expiration` on the `UDAP_SAN_URI_ISS_NAME` and `UDAP_COMMUNITY` secrets to match the new certificate's `NotAfter`
-- The `Value` and `Expiration` on the `X509CertificateBase64` secret to reflect the new certificate
+After the certificate has passed every check, and only then, the validator calls `IUdapClientRegistrationStore.RecordClientCertificate` when the certificate is not the recorded current one (or the thumbprint secret has expired, or the client is still in the legacy layout). The store:
 
-Rollover only occurs if the new certificate is currently valid (`NotBefore < now < NotAfter`). Existing PKI chain validation against community trust anchors is unchanged; rollover is purely a metadata update.
+- marks the previous `ClientCertificate` row as retired (`IsCurrent = false`, `RetiredUtc` set) and adds a row for the new certificate
+- sets the `UDAP_X509_THUMBPRINT` secret to the new thumbprint and the new certificate's `NotAfter`
+
+Registering again with a renewed certificate does the same. Presenting the current certificate again adds nothing. A certificate that fails validation is never recorded.
+
+A custom `IUdapClientRegistrationStore` should override `GetUdapRegistration`, `RecordClientCertificate` and `GetClientCertificates`. The default implementations read the registration through `GetClient` and record nothing.
 
 ### Cancelling a registration
 
 A client cancels its registration by registering again with an empty `grant_types` array. The server then:
 
 - removes the client, so its `client_id` is refused at the authorization and token endpoints. A refresh token gets `invalid_client`, and IdentityServer rejects an access token whose client is gone (for example at the userinfo endpoint).
+- keeps the client's `ClientCertificate` rows and marks them retired.
 - removes the client's persisted grants through IdentityServer's `IPersistedGrantStore`: refresh tokens, reference tokens, authorization codes and remembered consent. This follows RFC 7592 section 2.3; UDAP and SSRAA do not say what happens to a cancelled client's tokens.
 
 A resource server that validates a JWT access token itself, without introspection, accepts it until it expires. Keep access token lifetimes short if that matters.
@@ -365,7 +417,6 @@ A custom `IUdapClientRegistrationStore` should override `CancelRegistrationWithC
 
 - The client's **private key** — only the public certificate is stored
 - The full **certificate chain** — intermediates and anchors are managed separately in the UDAP trust store
-- **Certificate thumbprint** — not stored as a separate field (can be derived from the stored certificate)
 
 ## Community Claim
 
