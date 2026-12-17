@@ -12,10 +12,12 @@ cannot apply. To add a migration and keep the history, as `UdapDb_ClientCertific
 
 Neither command connects to a database. `Program.cs` reads the `ConnStrName` environment variable; set it to any name.
 
-After applying migrations the seeding code runs `UdapClientRegistrationLayoutMigrator`, which moves clients registered by an
+After applying migrations the local development seeders (`SeedData.*`) run `UdapClientRegistrationLayoutMigrator`, which moves clients registered by an
 earlier release from the three legacy secrets to client properties, a thumbprint secret and a `UdapClientCertificates` row.
 A server on an earlier release cannot authenticate a converted client, so run this project against a database only when
-every server instance using it is on the release that reads the new layout. See "Client Storage During Registration" in
+every server instance using it is on the release that reads the new layout. The `Seed_GCP_*` seeders for deployed databases do not run it: they are
+used before a deploy, and a deployed server converts each client itself when it next authenticates or registers again.
+See "Client Storage During Registration" in
 `Udap.Server/docs/README.md`.
 
 Note: Identity Server migrations were generated from the Duende source code and placed in the Migrations folder at Identity Server version 6.3.
