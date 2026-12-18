@@ -31,6 +31,7 @@ using Udap.Model.Access;
 using Udap.Model.Registration;
 using Udap.Model.UdapAuthenticationExtensions;
 using Udap.Server.Configuration;
+using Udap.Server.Storage.Stores;
 using Udap.Server.Validation;
 using Udap.Server.Validation.Default;
 using UdapServer.Tests.Common;
@@ -357,6 +358,69 @@ public class PushedAuthorizationRequestTests
             identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
 
         AssertUserIdTokenRejected(parResponse, "issuer is not trusted");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_FromAnIssuerTrustedInTheStore_StoresTheVerifiedIdentity()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(services =>
+        {
+            // Nothing in configuration trusts the issuer; only the store does.
+            identityService.Trust(AppClientIdAtIdentityService, trustedIssuer: "https://someone-else.example")(services);
+            services.AddScoped<IUserIdTokenIssuerStore>(_ => new StoredIssuers(new Udap.Server.Storage.Entities.UserIdTokenIssuer
+            {
+                Issuer = FakeIdentityService.Issuer,
+                Audiences = AppClientIdAtIdentityService,
+                Enabled = true
+            }));
+        });
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var accepted = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.False(accepted.IsError, accepted.Raw);
+        Assert.Equal("user-123", (await ReadPushedUserIdentity(pipeline, accepted.RequestUri!))?.Subject);
+
+        // The stored entry's audiences apply too.
+        var refused = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", "another-app"));
+
+        AssertUserIdTokenRejected(refused, "id_token is not valid");
+    }
+
+    private sealed class StoredIssuers(params Udap.Server.Storage.Entities.UserIdTokenIssuer[] issuers) : IUserIdTokenIssuerStore
+    {
+        public Task<Udap.Server.Storage.Entities.UserIdTokenIssuer?> FindEnabledByIssuerAsync(string issuer, CancellationToken ct = default)
+        {
+            return Task.FromResult(issuers.FirstOrDefault(i => i.Enabled && i.Issuer == issuer));
+        }
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_FromAnIssuerWithoutDiscovery_UsesItsJwksUri()
+    {
+        var identityService = new FakeIdentityService { HasDiscoveryDocument = false };
+        var pipeline = BuildPipeline(services =>
+        {
+            identityService.Trust(AppClientIdAtIdentityService, trustedIssuer: "https://someone-else.example")(services);
+            services.Configure<UserIdTokenOptions>(options => options.TrustedIssuers.Add(new TrustedUserIdTokenIssuer
+            {
+                Issuer = FakeIdentityService.Issuer,
+                JwksUri = FakeIdentityService.Issuer + "/jwks",
+                Audiences = [AppClientIdAtIdentityService]
+            }));
+        });
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.False(parResponse.IsError, parResponse.Raw);
+        Assert.Equal("user-123", (await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!))?.Subject);
     }
 
     [Fact]
@@ -696,6 +760,9 @@ public class PushedAuthorizationRequestTests
 
         public string KeyId { get; } = Guid.NewGuid().ToString("N");
 
+        /// <summary>False for an identity service that publishes keys and no OpenID Connect discovery document.</summary>
+        public bool HasDiscoveryDocument { get; init; } = true;
+
         /// <summary>Server settings that trust this identity service for tokens issued to <paramref name="audience"/>.</summary>
         public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null, bool signInUser = false)
         {
@@ -735,7 +802,7 @@ public class PushedAuthorizationRequestTests
             var path = request.RequestUri!.AbsolutePath;
             string? json = null;
 
-            if (path == "/.well-known/openid-configuration")
+            if (path == "/.well-known/openid-configuration" && HasDiscoveryDocument)
             {
                 json = JsonSerializer.Serialize(new { issuer = Issuer, jwks_uri = Issuer + "/jwks" });
             }

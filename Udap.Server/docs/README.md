@@ -148,6 +148,7 @@ services to trust:
     {
       "Issuer": "https://idp.example.com",
       "Name": "Example identity service",
+      "JwksUri": null,
       "Audiences": [ "the-apps-client-id-at-that-identity-service" ]
     }
   ]
@@ -156,8 +157,14 @@ services to trust:
 
 or in code with `services.AddUdapUserIdTokenValidation(options => ...)`.
 
-The token's issuer must be listed. Its signature is checked against the keys in the issuer's OpenID Connect
-discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
+With the database stores (`AddUdapConfigurationStore`), trusted issuers can also be kept in the
+`UdapUserIdTokenIssuers` table (`IUserIdTokenIssuerStore`): issuer, name, JWKS URI, audiences separated by
+spaces, and an enabled flag. An issuer is trusted when it is in `TrustedIssuers` or enabled in the table; configuration is
+looked at first. A change to the table takes effect on the next request. The table is added by the
+`UdapDb_UserIdTokenIssuers` migration; the example admin tool edits it under "Trusted identity services".
+
+The token's issuer must be listed. Its signature is checked against the keys at the entry's `JwksUri`, or, when
+that is not set, the keys named by the issuer's OpenID Connect discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
 carry an `aud` the issuer's entry lists. A token that fails any of these fails the PAR request with
 `invalid_request`. The `id_token` must be the compact, signed JWT as issued; the paper's "formatted as a JSON
 Object" cannot be verified and is refused.

@@ -49,6 +49,8 @@ public static class HostingExtensions
         builder.Services.AddScoped<IUdapCertificateValidator<Anchor>, UdapAdminAnchorValidator>();
         builder.Services.AddScoped<IUdapCertificateValidator<Intermediate>, UdapAdminRootCertificateValidator>();
         builder.Services.AddSingleton<AdminDataService>();
+        builder.Services.AddHttpClient(IdentityServiceKeyReader.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddSingleton<IdentityServiceKeyReader>();
 
         builder.Services.AddMudServices();
 

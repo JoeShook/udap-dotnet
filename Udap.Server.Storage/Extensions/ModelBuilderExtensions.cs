@@ -126,6 +126,19 @@ namespace Udap.Server.Extensions
                 // Also serves lookups by ClientId alone.
                 certificate.HasIndex(x => new { x.ClientId, x.Thumbprint }).IsUnique();
             });
+
+            modelBuilder.Entity<UserIdTokenIssuer>(issuer =>
+            {
+                issuer.ToTable(storeOptions.UserIdTokenIssuer);
+                issuer.HasKey(x => x.Id);
+
+                issuer.Property(x => x.Issuer).HasMaxLength(400).IsRequired();
+                issuer.Property(x => x.Name).HasMaxLength(200);
+                issuer.Property(x => x.JwksUri).HasMaxLength(2000);
+                issuer.Property(x => x.Audiences).HasMaxLength(4000);
+
+                issuer.HasIndex(x => x.Issuer).IsUnique();
+            });
         }
     }
 }

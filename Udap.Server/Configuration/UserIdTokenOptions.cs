@@ -97,6 +97,12 @@ public class TrustedUserIdTokenIssuer
     public string? Name { get; set; }
 
     /// <summary>
+    /// Where the service publishes its signing keys (a JSON Web Key Set). Null reads the location from the
+    /// discovery document at <c>{Issuer}/.well-known/openid-configuration</c>; set it for a service that has none.
+    /// </summary>
+    public string? JwksUri { get; set; }
+
+    /// <summary>
     /// The <c>aud</c> values accepted from this issuer: the client identifiers the identity service issued to the
     /// apps allowed to present its tokens here. Empty accepts any audience, which lets any registered client
     /// present a token issued to any other app; list the audiences whenever they are known.
