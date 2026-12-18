@@ -220,6 +220,95 @@ namespace Udap.Auth.Server.Admin.Services
                 }).ToList();
             });
 
+        /// <summary>
+        /// The identity services whose ID tokens the auth server accepts (udap-user-id-token).
+        /// </summary>
+        public Task<List<TrustedIdentityService>> GetTrustedIdentityServices(CancellationToken token = default) =>
+            Run<UdapDbContext, List<TrustedIdentityService>>(async db =>
+                (await db.UserIdTokenIssuers.AsNoTracking().OrderBy(i => i.Issuer).ToListAsync(token))
+                .Select(i => new TrustedIdentityService
+                {
+                    Id = i.Id,
+                    Issuer = i.Issuer,
+                    Name = i.Name,
+                    JwksUri = i.JwksUri,
+                    Audiences = i.Audiences,
+                    Enabled = i.Enabled
+                }).ToList());
+
+        /// <summary>
+        /// Adds the entry (Id 0) or updates it. Throws <see cref="InvalidOperationException"/> with a message
+        /// for the administrator when it is not valid or the issuer is already listed.
+        /// </summary>
+        public Task<TrustedIdentityService> Save(TrustedIdentityService view, CancellationToken token = default) =>
+            Run<UdapDbContext, TrustedIdentityService>(async db =>
+            {
+                var problem = view.Validate();
+                if (problem != null)
+                {
+                    throw new InvalidOperationException(problem);
+                }
+
+                var issuer = view.Issuer.Trim();
+
+                // Compared in memory: the database may ignore case, an issuer does not.
+                var others = await db.UserIdTokenIssuers.AsNoTracking()
+                    .Where(i => i.Id != view.Id)
+                    .Select(i => i.Issuer)
+                    .ToListAsync(token);
+
+                if (others.Any(other => string.Equals(other, issuer, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("That issuer is already listed.");
+                }
+
+                Udap.Server.Storage.Entities.UserIdTokenIssuer entity;
+
+                if (view.Id == 0)
+                {
+                    entity = new Udap.Server.Storage.Entities.UserIdTokenIssuer();
+                    db.UserIdTokenIssuers.Add(entity);
+                }
+                else
+                {
+                    entity = await db.UserIdTokenIssuers.SingleOrDefaultAsync(i => i.Id == view.Id, token)
+                             ?? throw new InvalidOperationException("That entry no longer exists.");
+                }
+
+                entity.Issuer = issuer;
+                entity.Name = string.IsNullOrWhiteSpace(view.Name) ? null : view.Name.Trim();
+                entity.JwksUri = string.IsNullOrWhiteSpace(view.JwksUri) ? null : view.JwksUri.Trim();
+                entity.Audiences = view.NormalizedAudiences();
+                entity.Enabled = view.Enabled;
+
+                await db.SaveChangesAsync(token);
+
+                return new TrustedIdentityService
+                {
+                    Id = entity.Id,
+                    Issuer = entity.Issuer,
+                    Name = entity.Name,
+                    JwksUri = entity.JwksUri,
+                    Audiences = entity.Audiences,
+                    Enabled = entity.Enabled
+                };
+            });
+
+        public Task<bool> DeleteTrustedIdentityService(int id, CancellationToken token = default) =>
+            Run<UdapDbContext, bool>(async db =>
+            {
+                var entity = await db.UserIdTokenIssuers.SingleOrDefaultAsync(i => i.Id == id, token);
+                if (entity == null)
+                {
+                    return false;
+                }
+
+                db.UserIdTokenIssuers.Remove(entity);
+                await db.SaveChangesAsync(token);
+
+                return true;
+            });
+
         private async Task<TResult> Run<TService, TResult>(Func<TService, Task<TResult>> work) where TService : notnull
         {
             await using var scope = _scopeFactory.CreateAsyncScope();

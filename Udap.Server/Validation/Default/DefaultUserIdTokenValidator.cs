@@ -9,6 +9,7 @@
 
 using System.Collections.Concurrent;
 using Duende.IdentityModel;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -16,6 +17,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Udap.Server.Configuration;
+using Udap.Server.Storage.Stores;
 
 namespace Udap.Server.Validation.Default;
 
@@ -36,6 +38,23 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
     private readonly ILogger<DefaultUserIdTokenValidator> _logger;
     private readonly ConcurrentDictionary<string, ConfigurationManager<OpenIdConnectConfiguration>> _configurations = new(StringComparer.Ordinal);
 
+    private readonly IServiceScopeFactory? _scopeFactory;
+
+    /// <summary>
+    /// With a scope factory, an issuer that is not in <see cref="UserIdTokenOptions.TrustedIssuers"/> is looked
+    /// up in the registered <see cref="IUserIdTokenIssuerStore"/>, when there is one.
+    /// </summary>
+    public DefaultUserIdTokenValidator(
+        IOptionsMonitor<UserIdTokenOptions> options,
+        IHttpClientFactory httpClientFactory,
+        TimeProvider clock,
+        ILogger<DefaultUserIdTokenValidator> logger,
+        IServiceScopeFactory scopeFactory)
+        : this(options, httpClientFactory, clock, logger)
+    {
+        _scopeFactory = scopeFactory;
+    }
+
     public DefaultUserIdTokenValidator(
         IOptionsMonitor<UserIdTokenOptions> options,
         IHttpClientFactory httpClientFactory,
@@ -46,6 +65,29 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
         _httpClientFactory = httpClientFactory;
         _clock = clock;
         _logger = logger;
+    }
+
+    private async Task<TrustedUserIdTokenIssuer?> FindStoredIssuerAsync(string issuer, CancellationToken ct)
+    {
+        if (_scopeFactory == null)
+        {
+            return null;
+        }
+
+        // The store is scoped (a database context); this validator is a singleton.
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetService<IUserIdTokenIssuerStore>();
+
+        if (store == null)
+        {
+            return null;
+        }
+
+        var stored = await store.FindEnabledByIssuerAsync(issuer, ct);
+
+        return stored == null
+            ? null
+            : new TrustedUserIdTokenIssuer { Issuer = stored.Issuer, Name = stored.Name, JwksUri = stored.JwksUri, Audiences = stored.GetAudiences() };
     }
 
     /// <inheritdoc />
@@ -71,8 +113,12 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             return Reject("id_token is not a signed JWT");
         }
 
-        var trusted = options.TrustedIssuers.FirstOrDefault(i => string.Equals(i.Issuer, issuer, StringComparison.Ordinal));
-        if (string.IsNullOrEmpty(issuer) || trusted == null)
+        var trusted = string.IsNullOrEmpty(issuer)
+            ? null
+            : options.TrustedIssuers.FirstOrDefault(i => string.Equals(i.Issuer, issuer, StringComparison.Ordinal))
+              ?? await FindStoredIssuerAsync(issuer, ct);
+
+        if (trusted == null)
         {
             _logger.LogWarning("udap-user-id-token id_token issuer {Issuer} from client {ClientId} is not a trusted issuer", issuer, context.ClientId);
             return Reject("id_token issuer is not trusted");
@@ -81,7 +127,7 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
         OpenIdConnectConfiguration configuration;
         try
         {
-            configuration = await GetConfigurationManager(issuer, options).GetConfigurationAsync(ct);
+            configuration = await GetConfigurationManager(trusted, options).GetConfigurationAsync(ct);
         }
         catch (Exception ex)
         {
@@ -148,14 +194,40 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
         !algorithm.StartsWith("HS", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(algorithm, SecurityAlgorithms.None, StringComparison.OrdinalIgnoreCase);
 
-    private ConfigurationManager<OpenIdConnectConfiguration> GetConfigurationManager(string issuer, UserIdTokenOptions options)
+    private ConfigurationManager<OpenIdConnectConfiguration> GetConfigurationManager(TrustedUserIdTokenIssuer trusted, UserIdTokenOptions options)
     {
-        return _configurations.GetOrAdd(issuer, iss =>
+        var jwksUri = string.IsNullOrWhiteSpace(trusted.JwksUri) ? null : trusted.JwksUri.Trim();
+
+        // Keyed on both, so an entry whose key location changes gets a new manager.
+        return _configurations.GetOrAdd(trusted.Issuer + "\n" + jwksUri, _ =>
         {
-            var metadataAddress = iss.TrimEnd('/') + "/.well-known/openid-configuration";
             var retriever = new HttpDocumentRetriever(_httpClientFactory.CreateClient(HttpClientName)) { RequireHttps = options.RequireHttpsMetadata };
+
+            if (jwksUri != null)
+            {
+                return new ConfigurationManager<OpenIdConnectConfiguration>(jwksUri, new JwksRetriever(trusted.Issuer), retriever);
+            }
+
+            var metadataAddress = trusted.Issuer.TrimEnd('/') + "/.well-known/openid-configuration";
             return new ConfigurationManager<OpenIdConnectConfiguration>(metadataAddress, new OpenIdConnectConfigurationRetriever(), retriever);
         });
+    }
+
+    // Reads a key set directly, for an issuer whose entry names its jwks_uri.
+    private sealed class JwksRetriever(string issuer) : IConfigurationRetriever<OpenIdConnectConfiguration>
+    {
+        public async Task<OpenIdConnectConfiguration> GetConfigurationAsync(string address, IDocumentRetriever retriever, CancellationToken cancel)
+        {
+            var keySet = new JsonWebKeySet(await retriever.GetDocumentAsync(address, cancel));
+            var configuration = new OpenIdConnectConfiguration { Issuer = issuer, JwksUri = address, JsonWebKeySet = keySet };
+
+            foreach (var key in keySet.GetSigningKeys())
+            {
+                configuration.SigningKeys.Add(key);
+            }
+
+            return configuration;
+        }
     }
 
     private static UserIdTokenValidationResult Reject(string description)

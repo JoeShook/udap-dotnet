@@ -79,5 +79,13 @@ public class UdapConfigurationStoreOptions : ConfigurationStoreOptions
     /// The certificates registered clients have used.
     /// </value>
     public TableConfiguration ClientCertificate { get; set; } = new TableConfiguration("UdapClientCertificates");
+
+    /// <summary>
+    /// Gets or sets the UserIdTokenIssuer table configuration.
+    /// </summary>
+    /// <value>
+    /// The identity services whose ID tokens are accepted (udap-user-id-token).
+    /// </value>
+    public TableConfiguration UserIdTokenIssuer { get; set; } = new TableConfiguration("UdapUserIdTokenIssuers");
 }
 

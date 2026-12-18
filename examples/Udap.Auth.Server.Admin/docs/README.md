@@ -8,6 +8,7 @@ A Blazor Server app (MudBlazor) for the UDAP tables of [Udap.Auth.Server](../../
 | Communities | Add, edit and delete communities, their trust anchors and intermediate certificates |
 | Registered clients | Read-only: the clients registered with the auth server, their scopes, redirect URIs, properties and certificate history |
 | Tiered registrations | Read-only: the registrations the auth server holds at upstream identity providers (Tiered OAuth) |
+| Trusted identity services | Add, edit, disable and delete the identity services whose ID tokens the auth server accepts (`udap-user-id-token`): issuer, optional JWKS URI, audiences. Each row shows the signing keys read from the service, or why they could not be read |
 
 It reads and writes through `UdapDbContext` (Udap.Server.Storage) on PostgreSQL and does not run migrations: the
 database is created and migrated by [UdapDb.Postgres](../../migrations/UdapDb.Postgres/). To add a page, add the

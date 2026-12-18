@@ -130,3 +130,22 @@ VALUES (N'20261217001652_UdapDb_ClientCertificates', N'10.0.16');
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+CREATE TABLE [UdapUserIdTokenIssuers] (
+    [Id] int NOT NULL IDENTITY,
+    [Issuer] nvarchar(400) NOT NULL,
+    [Name] nvarchar(200) NULL,
+    [JwksUri] nvarchar(2000) NULL,
+    [Audiences] nvarchar(4000) NULL,
+    [Enabled] bit NOT NULL,
+    CONSTRAINT [PK_UdapUserIdTokenIssuers] PRIMARY KEY ([Id])
+);
+
+CREATE UNIQUE INDEX [IX_UdapUserIdTokenIssuers_Issuer] ON [UdapUserIdTokenIssuers] ([Issuer]);
+
+INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261218050905_UdapDb_UserIdTokenIssuers', N'10.0.16');
+
+COMMIT;
+GO
+
