@@ -38,8 +38,9 @@ In the Development environment `AdminAccess:RequireIap` is off, so there is no s
 The app has no sign-in page of its own. In production it sits behind Google
 [Identity-Aware Proxy](https://cloud.google.com/iap/docs/concepts-overview) (IAP), and checks IAP's work itself:
 
-1. **Cloud Run** only accepts requests from the load balancer (`--ingress internal-and-cloud-load-balancing`) and
-   only from callers with `roles/run.invoker` (`--no-allow-unauthenticated`): the IAP service agent.
+1. **Cloud Run** has IAP enabled on the service itself (`--iap`), which covers its `run.app` URL, and accepts
+   only callers with `roles/run.invoker` (`--no-allow-unauthenticated`): the IAP service agent. Every deploy sets
+   both again.
 2. **IAP** signs the user in with Google and lets through the users granted `roles/iap.httpsResourceAccessor`.
 3. **The app** validates the JWT IAP signs into the `x-goog-iap-jwt-assertion` header on every request, following
    [Securing your app with signed headers](https://cloud.google.com/iap/docs/signed-headers-howto): ES256, a key
@@ -105,11 +106,12 @@ Configuration comes from the Secret Manager secret `udap_auth_admin_appsettings`
 }
 ```
 
-One-time setup, before the first tag: create the secret and let the service's service account read it, deploy the
-service once, enable IAP and grant `roles/run.invoker` to the IAP service agent
-(`service-PROJECT_NUMBER@gcp-sa-iap.iam.gserviceaccount.com`), grant each admin `roles/iap.httpsResourceAccessor`,
-and route a host name on the load balancer to the service. The app fetches Google's IAP keys over the internet, so
-the subnet needs the same outbound route (Cloud NAT) the auth server uses.
+One-time setup: create the secret and let the service's service account read it before the first tag. After the
+first deploy has created the service, grant `roles/run.invoker` on it to the IAP service agent
+(`service-PROJECT_NUMBER@gcp-sa-iap.iam.gserviceaccount.com`) and grant each admin
+`roles/iap.httpsResourceAccessor` on it (`gcloud iap web add-iam-policy-binding --resource-type=cloud-run`). The
+service is reached at its `run.app` URL. The app fetches Google's IAP keys over the internet, so the subnet needs
+the same outbound route (Cloud NAT) the auth server uses.
 
 The deploy workflow cannot sign in through IAP, so it does not call the app. It checks that Cloud Run serves the
 new revision (the app refuses to start on a missing connection string or an open access configuration, which fails

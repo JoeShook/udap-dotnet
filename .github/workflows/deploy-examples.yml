@@ -163,6 +163,13 @@ jobs:
     - name: Note the revision serving now
       id: previous
       run: |
+        # The first deploy of a service creates it: there is no revision to note and no traffic to check.
+        if ! gcloud run services describe "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" \
+            --format='value(metadata.name)' >/dev/null 2>&1; then
+          echo "revision=" >> "$GITHUB_OUTPUT"
+          echo "$SERVICE does not exist yet: this deploy creates it."
+          exit 0
+        fi
         rev=$(gcloud run services describe "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" \
           --format='value(status.traffic[0].revisionName)')
         echo "revision=$rev" >> "$GITHUB_OUTPUT"
