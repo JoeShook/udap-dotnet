@@ -38,6 +38,20 @@ The same two commands with a new name. `UdapDb_ClientCertificates` (the `udap_cl
 
 Neither command connects to a database. `Program.cs` reads the `ConnStrName` environment variable; set it to any name.
 
+### Deployed databases
+
+`.github/workflows/deploy-examples.yml` migrates the deployed authorization server's database before it deploys the
+server or the admin tool. It scripts `UdapDbContext` with `--idempotent`, so only the migrations the database does
+not list are applied:
+
+   ``` dotnet dotnet-ef migrations script --idempotent -c UdapDbContext -o migrate.sql ```
+
+That database keeps its migrations history in `udap.__migrations_history`, not in EF's default
+`public."__EFMigrationsHistory"`. Set the `MigrationsHistoryTable` and `MigrationsHistorySchema` environment
+variables to name such a table; `Program.cs` passes them to `MigrationsHistoryTable`. Without them the default table
+is used. Do not run `dotnet ef database update` against a database whose history is elsewhere: it would find no
+history and try to create every table again.
+
 ### Client registration layout
 
 After applying migrations the local development seeders (`SeedData.*`) run `UdapClientRegistrationLayoutMigrator`, which moves clients registered by an
