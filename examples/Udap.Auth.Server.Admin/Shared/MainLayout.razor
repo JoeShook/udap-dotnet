@@ -6,19 +6,31 @@
 <MudSnackbarProvider />
 <MudPopoverProvider />
 
-<PageTitle>Udap.Idp.Admin</PageTitle>
+<PageTitle>UDAP Auth Server Admin</PageTitle>
 
 <MudLayout>
     <MudAppBar Elevation="2" Color="Color.Transparent">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
+        <MudText Typo="Typo.h6" Class="ml-2">UDAP Auth Server Admin</MudText>
         <MudSpacer />
+
+        @if (_email != null)
+        {
+            <MudChip T="string" Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Primary" Variant="Variant.Outlined"
+                     title="Signed in through Identity-Aware Proxy">@_email</MudChip>
+        }
+        else
+        {
+            <MudChip T="string" Icon="@Icons.Material.Filled.NoAccounts" Color="Color.Warning" Variant="Variant.Outlined"
+                     title="AdminAccess:RequireIap is off">No sign-in (local)</MudChip>
+        }
 
         <MudImage Class="cursor-pointer mud-ripple ma-2" Src="/images/hl7/icon-fhir-32.png" Alt="Fhir Icon" style="height: 24px; width: 24px"
                   @onclick="@GoToIG" />
         <MudAvatar Class="cursor-pointer mud-ripple" Image="https://avatars.githubusercontent.com/u/77421324" Alt="UDAP Avatar" Size="Size.Small"
                    @onclick="@GoToUdapOrg" />
         <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit" 
-                       Link="https://github.com/udap-tools/udap-dotnet/" Target="_blank" />
+                       Link="https://github.com/JoeShook/udap-dotnet/" Target="_blank" />
     </MudAppBar>
     
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Dense="true">
@@ -37,6 +49,19 @@
 
 @code {
     bool _drawerOpen = true;
+    string? _email;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState != null)
+        {
+            var identity = (await AuthenticationState).User.Identity;
+            _email = identity?.IsAuthenticated == true ? identity.Name : null;
+        }
+    }
 
     void DrawerToggle()
     {

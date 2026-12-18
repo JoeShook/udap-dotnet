@@ -11,7 +11,7 @@ namespace Udap.Auth.Server.Admin.Pages;
 
 public partial class AnchorEditComponent
 {
-    [Inject] ApiService ApiService { get; set; }
+    [Inject] AdminDataService AdminData { get; set; }
 
     [Inject] CommunityState CommunityState { get; set; }
 
@@ -76,19 +76,34 @@ public partial class AnchorEditComponent
 
     }
 
-    private void ItemHasBeenCommitted(object anchor)
+    // MudTable's RowEditCommit is a synchronous callback: start the save on the renderer's context and
+    // report a failure here, where nothing awaits it.
+    private void CommitRow(object row) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await ItemHasBeenCommitted(row);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Not saved: {ex.GetBaseException().Message}", MudBlazor.Severity.Error);
+            AddEditionEvent($"RowEditCommit event: save failed: {ex.GetBaseException().Message}");
+        }
+    });
+
+    private async Task ItemHasBeenCommitted(object anchor)
     {
         var anchorView = (Anchor)anchor;
 
         if (anchorView.Id > 0)
         {
-            UpdateRecord(anchorView);
+            await UpdateRecord(anchorView);
         }
         else
         {
             anchorView.BeginDate = anchorView.Certificate.NotBefore.ToUniversalTime();
             anchorView.EndDate = anchorView.Certificate.NotAfter.ToUniversalTime();
-            var resultAnchor = ApiService.Save(anchorView).GetAwaiter().GetResult();
+            var resultAnchor = await AdminData.Save(anchorView);
             AddEditionEvent($"RowEditCommit event: Adding Anchor {((Anchor)anchor).Name} committed");
             if (_anchorRowInEdit != null) _anchorRowInEdit.Id = resultAnchor.Id; //bind up the new id...
         }
@@ -97,9 +112,9 @@ public partial class AnchorEditComponent
         StateHasChanged();
     }
 
-    private void UpdateRecord(Anchor anchorView)
+    private async Task UpdateRecord(Anchor anchorView)
     {
-        ApiService.Update(anchorView).GetAwaiter().GetResult();
+        await AdminData.Update(anchorView);
         AddEditionEvent($"RowEditCommit event: Updating anchor {anchorView.Name} committed");
     }
 
@@ -151,7 +166,7 @@ public partial class AnchorEditComponent
     {
         if (await Js.InvokeAsync<bool>("confirm", $"Do you want to delete the {anchor.Name} Record?"))
         {
-            var result = await ApiService.DeleteAnchor(anchor.Id);
+            var result = await AdminData.DeleteAnchor(anchor.Id);
 
             if (true)
             {

@@ -10,7 +10,7 @@ public partial class CommunityList
 {
 
     [Inject]
-    ApiService ApiService { get; set; }
+    AdminDataService AdminData { get; set; }
     
     [Inject]
     CommunityState CommunityState { get; set; }
@@ -22,18 +22,20 @@ public partial class CommunityList
     private Community communityBeforeEdit;
     private Community? _communityRowInEdit;
     private bool _communityRowIsInEditMode;
+    private string? _loadError;
     private ICollection<Community> Communities = new List<Community>();
     private ICollection<IntermediateCertificate>? RootCertificates = new List<IntermediateCertificate>();
 
     protected override async Task OnInitializedAsync()
     {
-        var taskCommunities = ApiService.GetCommunities();
-        // var taskRootCertificates = ApiService.GetRootCertificates();
-
-        // await Task.WhenAll(taskCommunities, taskRootCertificates);
-
-        Communities = await taskCommunities;
-        // RootCertificates = await taskRootCertificates;
+        try
+        {
+            Communities = await AdminData.GetCommunities();
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.GetBaseException().Message;
+        }
 
         CommunityState.SetState(RootCertificates);
     }
@@ -69,19 +71,34 @@ public partial class CommunityList
         _communityRowIsInEditMode = true;
     }
 
-    private void ItemHasBeenCommitted(object community)
+    // MudTable's RowEditCommit is a synchronous callback: start the save on the renderer's context and
+    // report a failure here, where nothing awaits it.
+    private void CommitRow(object row) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await ItemHasBeenCommitted(row);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Not saved: {ex.GetBaseException().Message}", MudBlazor.Severity.Error);
+            AddEditionEvent($"RowEditCommit event: save failed: {ex.GetBaseException().Message}");
+        }
+    });
+
+    private async Task ItemHasBeenCommitted(object community)
     {
         var communityView = (Community)community;
 
         if (communityView.Id > 0)
         {
-            UpdateRecord(communityView);
+            await UpdateRecord(communityView);
         }
         else
         {
             // communityView.BeginDate = communityView.Certificate.NotBefore;
             // communityView.EndDate = communityView.Certificate.NotAfter;
-            var resultAnchor = ApiService.Save(communityView).GetAwaiter().GetResult();
+            var resultAnchor = await AdminData.Save(communityView);
             AddEditionEvent($"RowEditCommit event: Changes to Community {((Community)community).Name} committed");
             Debug.Assert(_communityRowInEdit != null, nameof(_communityRowInEdit) + " != null");
             _communityRowInEdit.Id = resultAnchor.Id; //bind up the new id...
@@ -91,9 +108,9 @@ public partial class CommunityList
         StateHasChanged();
     }
 
-    private void UpdateRecord(Community communityView)
+    private async Task UpdateRecord(Community communityView)
     {
-        ApiService.Update(communityView).GetAwaiter().GetResult();
+        await AdminData.Update(communityView);
         AddEditionEvent($"RowEditCommit event: Updating anchor {communityView.Name} committed");
     }
 

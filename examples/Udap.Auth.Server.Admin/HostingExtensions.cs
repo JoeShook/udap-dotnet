@@ -1,22 +1,21 @@
-﻿/*
- Copyright (c) 2022-2025 Joseph Shook. All rights reserved.
+/*
+ Copyright (c) 2022-2026 Joseph Shook. All rights reserved.
  Authors:
     Joseph Shook   Joseph.Shook@Surescripts.com
 
  See LICENSE in the project root for license information.
 */
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
-using Polly;
 using Serilog;
-using System.Text.Json.Serialization;
+using Udap.Auth.Server.Admin.Security;
 using Udap.Auth.Server.Admin.Services;
 using Udap.Auth.Server.Admin.Services.DataBase;
 using Udap.Auth.Server.Admin.Services.State;
 using Udap.Server.Storage.DbContexts;
 using Udap.Server.Storage.Entities;
-using ILogger = Serilog.ILogger;
 
 namespace Udap.Auth.Server.Admin;
 
@@ -24,36 +23,23 @@ public static class HostingExtensions
 {
     public static WebApplication ConfigureServices(this WebApplicationBuilder builder)
     {
-        string dbChoice;
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
-        dbChoice = Environment.GetEnvironmentVariable("GCPDeploy") == "true" ? "gcp_db" : "DefaultConnection";
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+        }
 
-        var connectionString = builder.Configuration.GetConnectionString(dbChoice);
-
-        // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-        builder.Services.AddEndpointsApiExplorer();
-
-        builder.Services.AddControllers()
-            .AddJsonOptions(options =>
-            {
-                options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.Preserve;
-                options.JsonSerializerOptions.PropertyNamingPolicy = null; // Use PascalCase
-            });
+        builder.AddAdminAccess();
 
         builder.Services.AddProblemDetails();
         builder.Services.AddRazorPages();
         builder.Services.AddServerSideBlazor();
-        
+        builder.Services.AddCascadingAuthenticationState();
+
         builder.Services.AddUdapDbContext<UdapDbContext>(options =>
         {
-            // options.UdapDbContext = b => b.UseSqlite(connectionString)
-            //     .LogTo(Console.WriteLine, LogLevel.Information);
-
-            // options.UdapDbContext = b => b.UseSqlServer(connectionString)
-            //     .LogTo(Console.WriteLine, LogLevel.Information);
-
-            options.UdapDbContext = b => b.UseNpgsql(connectionString)
-                .LogTo(Console.WriteLine, LogLevel.Information);
+            options.UdapDbContext = b => b.UseNpgsql(connectionString);
         });
 
         builder.Services.AddScoped<ICommunityService, CommunityService>();
@@ -62,82 +48,89 @@ public static class HostingExtensions
         builder.Services.AddScoped<IUdapAdminCommunityValidator, UdapAdminCommunityValidator>();
         builder.Services.AddScoped<IUdapCertificateValidator<Anchor>, UdapAdminAnchorValidator>();
         builder.Services.AddScoped<IUdapCertificateValidator<Intermediate>, UdapAdminRootCertificateValidator>();
-
-        var httpClientBuilder = builder.Services.AddHttpClient<ApiService>(client =>
-        {
-            bool isInDockerContainer = (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true");
-
-            if (isInDockerContainer)
-            {
-                client.BaseAddress = new Uri("http://localhost:8080");
-            }
-            else
-            {
-                client.BaseAddress = new Uri(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")?.Split(';').FirstOrDefault() ?? string.Empty);
-            } 
-        });
-
-        if (! builder.Environment.IsDevelopment())
-        {
-            httpClientBuilder.AddTransientHttpErrorPolicy(builder => builder.WaitAndRetryAsync(new[]
-            {
-                TimeSpan.FromSeconds(1),
-                TimeSpan.FromSeconds(5)
-            }));
-        }
-        
+        builder.Services.AddSingleton<AdminDataService>();
 
         builder.Services.AddMudServices();
-        builder.Services.AddSingleton<CommunityState>();
-        
+
+        // Per circuit (per browser tab): the community being edited is one user's choice, not everybody's.
+        builder.Services.AddScoped<CommunityState>();
+
         return builder.Build();
+    }
+
+    /// <summary>
+    /// Reads the <c>AdminAccess</c> section, refuses to start on a configuration that would leave the tool
+    /// open, and makes the admin policy the rule for every endpoint that does not opt out.
+    /// </summary>
+    public static WebApplicationBuilder AddAdminAccess(this WebApplicationBuilder builder)
+    {
+        var section = builder.Configuration.GetSection(AdminAccessOptions.SectionName);
+        var access = section.Get<AdminAccessOptions>() ?? new AdminAccessOptions();
+        var errors = access.Validate(builder.Environment.IsDevelopment());
+
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "The admin tool will not start with this access configuration: " + string.Join(" ", errors));
+        }
+
+        if (!access.RequireIap)
+        {
+            Log.Warning(
+                "AdminAccess:RequireIap is off: anyone who can reach this app can change the auth server's trust anchors.");
+        }
+
+        builder.Services.Configure<AdminAccessOptions>(section);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddHttpClient(HttpIapSigningKeyProvider.HttpClientName,
+            client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddSingleton<IIapSigningKeyProvider, HttpIapSigningKeyProvider>();
+
+        builder.Services
+            .AddAuthentication(IapDefaults.AuthenticationScheme)
+            .AddScheme<IapAuthenticationOptions, IapAuthenticationHandler>(
+                IapDefaults.AuthenticationScheme,
+                options => options.Audience = access.IapAudience);
+
+        var policy = AdminAccessPolicy.Build(access);
+
+        builder.Services.AddAuthorizationBuilder()
+            .AddPolicy(AdminAccessPolicy.Name, policy)
+            .SetDefaultPolicy(policy)
+            .SetFallbackPolicy(policy);
+
+        return builder;
     }
 
     public static WebApplication ConfigurePipeline(this WebApplication app)
     {
         app.UseSerilogRequestLogging();
 
-        if (!app.Environment.IsDevelopment())
+        if (app.Environment.IsDevelopment())
+        {
+            app.UseDeveloperExceptionPage();
+        }
+        else
         {
             app.UseExceptionHandler("/Error");
             // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
             app.UseHsts();
         }
 
-        // app.UseWhen(context => context.Request.Path.StartsWithSegments("/api"), applicationBuilder =>
-        // {
-            app.UseExceptionHandler();
-            app.UseStatusCodePages();
-        // });
-        
-        if (app.Environment.IsDevelopment())
-        {
-            app.UseDeveloperExceptionPage();
-        }
-        
+        app.UseStatusCodePages();
         app.UseHttpsRedirection();
-        app.UseStaticFiles();
         app.UseRouting();
-        app.MapBlazorHub();
-        app.MapFallbackToPage("/_Host");
 
-        app.MapControllers();  //Needed for WebApi controller attribute routing.
-        
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        // After UseAuthorization, so the fallback policy covers the static files too.
+        app.UseStaticFiles();
+
+        app.MapVersion();
+        app.MapBlazorHub().RequireAuthorization(AdminAccessPolicy.Name);
+        app.MapFallbackToPage("/_Host").RequireAuthorization(AdminAccessPolicy.Name);
+
         return app;
-    }
-
-    public static bool PrepDataBase(this WebApplicationBuilder builder, string[] args, ILogger logger)
-    {
-        if (args.Contains("/seed"))
-        {
-            var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-            Log.Information("Seeding database...");
-            SeedData.EnsureSeedData(connectionString, args[1], logger);
-            Log.Information("Done seeding database.");
-
-            return true;
-        }
-        
-        return false;
     }
 }

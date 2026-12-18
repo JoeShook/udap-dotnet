@@ -1,0 +1,86 @@
+@page "/TieredClients"
+@using Udap.Auth.Server.Admin.Services
+@using Udap.Auth.Server.Admin.ViewModel
+@inject AdminDataService AdminData
+
+<PageTitle>Tiered registrations</PageTitle>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The tiered registrations could not be read: @_error</MudAlert>
+}
+
+<MudText Class="mb-4">
+    The registrations this authorization server made for itself at upstream identity providers (Tiered OAuth).
+    A row appears the first time a user signs in through that identity provider.
+</MudText>
+
+<MudTable Items="@_registrations" Dense="true" Hover="true" Loading="@_loading" Filter="new Func<TieredClientRegistration, bool>(Matches)">
+    <ToolBarContent>
+        <MudText Typo="Typo.h6">Tiered registrations</MudText>
+        <MudChip T="string" Size="Size.Small" Class="ml-3">read-only</MudChip>
+        <MudSpacer />
+        <MudTextField @bind-Value="_search" Placeholder="Search" Adornment="Adornment.Start" Immediate="true"
+                      AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0" />
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh><MudTableSortLabel InitialDirection="SortDirection.Ascending" SortBy="new Func<TieredClientRegistration, object?>(x => x.IdPBaseUrl)">Identity provider</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<TieredClientRegistration, object?>(x => x.Community)">Community</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<TieredClientRegistration, object?>(x => x.ClientName)">Client name</MudTableSortLabel></MudTh>
+        <MudTh>Client ID</MudTh>
+        <MudTh>Certificate SAN</MudTh>
+        <MudTh>Redirect URI</MudTh>
+        <MudTh>Token endpoint</MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<TieredClientRegistration, object?>(x => x.Enabled)">Enabled</MudTableSortLabel></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Identity provider">@context.IdPBaseUrl</MudTd>
+        <MudTd DataLabel="Community">@context.Community</MudTd>
+        <MudTd DataLabel="Client name">@context.ClientName</MudTd>
+        <MudTd DataLabel="Client ID" Style="word-break: break-all">@context.ClientId</MudTd>
+        <MudTd DataLabel="Certificate SAN">@context.ClientUriSan</MudTd>
+        <MudTd DataLabel="Redirect URI">@context.RedirectUri</MudTd>
+        <MudTd DataLabel="Token endpoint">@context.TokenEndpoint</MudTd>
+        <MudTd DataLabel="Enabled">
+            <MudIcon Size="Size.Small"
+                     Icon="@(context.Enabled ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Block)"
+                     Color="@(context.Enabled ? Color.Success : Color.Error)" />
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>No tiered registrations.</MudText>
+    </NoRecordsContent>
+    <PagerContent>
+        <MudTablePager />
+    </PagerContent>
+</MudTable>
+
+@code {
+    private List<TieredClientRegistration> _registrations = [];
+    private bool _loading = true;
+    private string _search = string.Empty;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _registrations = await AdminData.GetTieredClients();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.GetBaseException().Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool Matches(TieredClientRegistration registration) =>
+        string.IsNullOrWhiteSpace(_search)
+        || registration.IdPBaseUrl.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || registration.ClientName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || registration.ClientId.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || registration.Community.Contains(_search, StringComparison.OrdinalIgnoreCase);
+}

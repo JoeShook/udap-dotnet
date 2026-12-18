@@ -96,7 +96,7 @@ builder.AddProject<Projects.mTLS_Proxy_Server>("udap-mtls-proxy", "https")
     .WithDevHost("udap-mtls-proxy.dev.localhost")
     .WithExplicitStart();
 
-builder.AddProject<Projects.Udap_Auth_Server_Admin>("udap-auth-admin", "Udap.Idp.Admin")
+builder.AddProject<Projects.Udap_Auth_Server_Admin>("udap-auth-admin", "Udap.Auth.Server.Admin")
     .WithDevHost("udap-auth-admin.dev.localhost")
     .WithReference(authDb, "DefaultConnection")
     .WaitForCompletion(authSeed)

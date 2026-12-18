@@ -9,7 +9,7 @@
               OnCommitEditClick="@(() => Snackbar.Add("Commit Edit Handler Invoked"))"
               RowEditPreview="BackupItem"
               RowEditCancel="ResetItemToOriginalValues"
-              RowEditCommit="ItemHasBeenCommitted"
+              RowEditCommit="CommitRow"
               IsEditRowSwitchingBlocked="@true"
               ApplyButtonPosition="@TableApplyButtonPosition.Start">
       <ToolBarContent>
