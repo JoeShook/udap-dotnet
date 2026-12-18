@@ -165,13 +165,17 @@ looked at first. A change to the table takes effect on the next request. The tab
 
 The token's issuer must be listed. Its signature is checked against the keys at the entry's `JwksUri`, or, when
 that is not set, the keys named by the issuer's OpenID Connect discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
-carry an `aud` the issuer's entry lists. A token that fails any of these fails the PAR request with
+carry an `aud` the issuer's entry lists, when the entry lists any. A token that fails any of these fails the PAR request with
 `invalid_request`. The `id_token` must be the compact, signed JWT as issued; the paper's "formatted as a JSON
 Object" cannot be verified and is refused.
 
-`Audiences` is the only tie between the token and the app presenting it. Left empty, any registered client can
-present a token issued to any other app, so list the audiences whenever they are known. The paper does not yet
-say how a data holder should make this check.
+Trust is in the identity service, not in each app. The token's `aud` is the app's client id at the identity
+service, which a data holder does not know before the app registers and which UDAP registration does not carry.
+So `Audiences` is normally empty: the presenting client is authenticated by its UDAP certificate, and it signs
+the assertion that carries the token. A client in a trusted community that obtained a token issued to another
+app could therefore present it while the token is still fresh; `MaxTokenAge` bounds that. Listing `Audiences`
+closes it for the apps whose client ids are known. The paper does not yet say how a data holder ties the token
+to the presenting app.
 
 The verified identity (`iss`, `sub`, the presenting `client_id`, expiry) is stored with the pushed parameters as
 `udap_pushed_user_identity`. A client cannot supply that entry itself. `UserIdTokenOptions.Enabled` is off by

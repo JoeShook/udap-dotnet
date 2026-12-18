@@ -103,9 +103,10 @@ public class TrustedUserIdTokenIssuer
     public string? JwksUri { get; set; }
 
     /// <summary>
-    /// The <c>aud</c> values accepted from this issuer: the client identifiers the identity service issued to the
-    /// apps allowed to present its tokens here. Empty accepts any audience, which lets any registered client
-    /// present a token issued to any other app; list the audiences whenever they are known.
+    /// Optional. The <c>aud</c> values accepted from this issuer: the client identifiers the identity service
+    /// issued to particular apps. Empty, the usual case, accepts a token issued to any app: a data holder does not
+    /// know an app's client identifier at the identity service before the app registers, and UDAP registration
+    /// does not carry it. The presenting client is authenticated by its certificate either way.
     /// </summary>
     public List<string> Audiences { get; set; } = [];
 }
