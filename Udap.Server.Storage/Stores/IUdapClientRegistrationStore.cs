@@ -158,6 +158,18 @@ public interface IUdapClientRegistrationStore
     }
 
     /// <summary>
+    /// Notes that a client has just authenticated, so an operator can see which registered clients are in use.
+    /// A store need not write on every call: the time it keeps may trail the client's last use by up to an hour.
+    /// The default implementation records nothing; stores should override it.
+    /// </summary>
+    /// <param name="clientId">The <c>client_id</c> of a registered client.</param>
+    /// <param name="token"></param>
+    Task RecordClientUse(string clientId, CancellationToken token = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// The certificates a client has used, newest first. The one with
     /// <see cref="Entities.ClientCertificate.IsCurrent"/> set is in use.
     /// The default implementation reports none; stores should override it.

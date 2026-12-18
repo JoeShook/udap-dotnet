@@ -64,17 +64,69 @@ public class UdapClientRegistrationStoreTests : StorageFixture<UdapClientRegistr
         Assert.NotNull(client);
         Assert.Equal(testClient.ClientId, client.ClientId);
         Assert.Equal("http://localhost", client.RedirectUris.Single());
+        // Updated is the last time the client registered again: none yet.
+        Assert.Null(await context.Clients.Where(c => c.ClientId == testClient.ClientId).Select(c => c.Updated).SingleAsync());
 
         //
         // Re-register with different RedirectUrl
         //
+        var before = DateTime.UtcNow;
         testClient.RedirectUris = ["http://localhost2"];
         result = await store.UpsertClient(testClient);
         Assert.True(result);
+        var updated = await context.Clients.Where(c => c.ClientId == testClient.ClientId).Select(c => c.Updated).SingleAsync();
+        Assert.NotNull(updated);
+        Assert.InRange(updated.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
         client = await store.GetClient(testClient);
         Assert.NotNull(client);
         Assert.Equal(testClient.ClientId, client.ClientId);
         Assert.Equal("http://localhost2", client.RedirectUris.Single());
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDatabaseProviders))]
+    public async Task RecordClientUse_StampsLastAccessed_AtMostOnceAnHour(DbContextOptions<UdapDbContext> options)
+    {
+        var clientId = $"used_client_{Guid.NewGuid():N}";
+
+        await using var context = new UdapDbContext(options);
+        var store = new UdapClientRegistrationStore(context, Substitute.For<ILogger<UdapClientRegistrationStore>>());
+        await store.UpsertClient(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Used Client",
+            AllowedGrantTypes = [GrantType.ClientCredentials],
+            Properties = new Dictionary<string, string>
+            {
+                {UdapServerConstants.ClientPropertyConstants.Issuer, $"https://{clientId}.example.com"},
+                {UdapServerConstants.ClientPropertyConstants.CommunityId, "http://community_1"}
+            }
+        });
+
+        Task<DateTime?> LastAccessed() =>
+            context.Clients.AsNoTracking().Where(c => c.ClientId == clientId).Select(c => c.LastAccessed).SingleAsync();
+
+        Assert.Null(await LastAccessed());
+
+        var before = DateTime.UtcNow;
+        await store.RecordClientUse(clientId);
+        var first = await LastAccessed();
+        Assert.NotNull(first);
+        Assert.InRange(first.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
+
+        // Used again right away: nothing is written.
+        await store.RecordClientUse(clientId);
+        Assert.Equal(first, await LastAccessed());
+
+        // Another server instance wrote it long ago: this one writes again.
+        await context.Clients.Where(c => c.ClientId == clientId)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastAccessed, DateTime.UtcNow.AddHours(-2)));
+        await new UdapClientRegistrationStore(context, Substitute.For<ILogger<UdapClientRegistrationStore>>())
+            .RecordClientUse(clientId);
+        // The process-wide note of the first write still holds, so the stale value stays until the hour is up.
+        Assert.True(await LastAccessed() < before);
+
+        await store.RecordClientUse("no_such_client");
     }
 
     [Theory]

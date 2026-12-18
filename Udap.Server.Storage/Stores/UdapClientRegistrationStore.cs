@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Duende.IdentityServer.EntityFramework.Entities;
@@ -28,6 +29,13 @@ namespace Udap.Server.Storage.Stores
     {
         private readonly IUdapDbAdminContext _dbContext;
         private readonly ILogger<UdapClientRegistrationStore> _logger;
+
+        /// <summary>How far the stored last use of a client may trail its real last use.</summary>
+        internal static readonly TimeSpan ClientUseResolution = TimeSpan.FromHours(1);
+
+        // When this process last wrote each client's last use, so a busy client costs one write an hour, not
+        // one for every token request.
+        private static readonly ConcurrentDictionary<string, DateTime> ClientUseWritten = new();
 
         public UdapClientRegistrationStore(IUdapDbAdminContext dbContext, ILogger<UdapClientRegistrationStore> logger)
         {
@@ -107,6 +115,25 @@ namespace Udap.Server.Storage.Stores
         }
 
         /// <inheritdoc />
+        public async Task RecordClientUse(string clientId, CancellationToken token = default)
+        {
+            var utcNow = DateTime.UtcNow;
+            var cutoff = utcNow - ClientUseResolution;
+
+            if (ClientUseWritten.TryGetValue(clientId, out var written) && written > cutoff)
+            {
+                return;
+            }
+
+            // One statement, and only when the stored time is old: another server instance may have written it.
+            await _dbContext.Clients
+                .Where(c => c.ClientId == clientId && (c.LastAccessed == null || c.LastAccessed < cutoff))
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastAccessed, utcNow), token);
+
+            ClientUseWritten[clientId] = utcNow;
+        }
+
+        /// <inheritdoc />
         public async Task<IReadOnlyCollection<Entities.ClientCertificate>> GetClientCertificates(string clientId, CancellationToken token = default)
         {
             return await _dbContext.ClientCertificates
@@ -157,6 +184,8 @@ namespace Udap.Server.Storage.Stores
                 existingClient.RequirePkce = client.RequirePkce;
                 existingClient.RequireDPoP = client.RequireDPoP;
                 existingClient.LogoUri = client.LogoUri;
+                // When the client last registered again. Created stays the first registration.
+                existingClient.Updated = DateTime.UtcNow;
 
                 // A client found by its legacy secrets gets the properties new registrations are keyed by.
                 // Its secrets are left to RecordClientCertificate, which the registration calls next: the

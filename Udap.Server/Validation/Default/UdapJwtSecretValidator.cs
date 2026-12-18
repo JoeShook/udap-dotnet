@@ -384,6 +384,7 @@ public class UdapJwtSecretValidator : ISecretValidator
 
         // Only now, with every check passed, is the certificate recorded as the client's.
         await RecordCertificateAsync(registration, endCertificate, ct);
+        await RecordUseAsync(registration.ClientId, ct);
 
         return success;
     }
@@ -435,6 +436,22 @@ public class UdapJwtSecretValidator : ISecretValidator
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Could not record the certificate of client_id: {ClientId}", registration.ClientId);
+        }
+    }
+
+    /// <summary>
+    /// Notes that the client authenticated. Authentication has succeeded by now, so a store failure is logged,
+    /// not returned.
+    /// </summary>
+    private async Task RecordUseAsync(string clientId, CancellationToken ct)
+    {
+        try
+        {
+            await _clientStore.RecordClientUse(clientId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not record the use of client_id: {ClientId}", clientId);
         }
     }
 
