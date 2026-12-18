@@ -62,6 +62,48 @@ public static class UdapConfigurationServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers what verifies the ID token of a <c>udap-user-id-token</c> Authorization Extension Object at the
+    /// PAR endpoint: <see cref="UserIdTokenOptions"/>, bound from the <see cref="UserIdTokenOptions.SectionName"/>
+    /// configuration section, and <see cref="DefaultUserIdTokenValidator"/> unless the host registered its own
+    /// <see cref="IUserIdTokenValidator"/>. Nothing is verified until <see cref="UserIdTokenOptions.Enabled"/> is
+    /// set. <c>AddUdapServer</c> calls this; safe to call more than once.
+    /// </summary>
+    /// <param name="services">IServiceCollection</param>
+    /// <param name="configure">Optional settings applied after the configuration section.</param>
+    public static IServiceCollection AddUdapUserIdTokenValidation(
+        this IServiceCollection services,
+        Action<UserIdTokenOptions>? configure = null)
+    {
+        services.AddOptions<UserIdTokenOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<UserIdTokenOptions>, UserIdTokenOptionsSetup>());
+
+        if (configure != null)
+        {
+            services.Configure(configure);
+        }
+
+        // Issuer discovery documents and keys are fetched through the outbound connection guard.
+        services.AddUdapOutboundConnectionOptions();
+        services.AddHttpClient(DefaultUserIdTokenValidator.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => OutboundConnectGuard.CreateHandler(
+                sp.GetRequiredService<IOptions<OutboundConnectionOptions>>().Value,
+                sp.GetService<IHostEnvironment>()));
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IUserIdTokenValidator, DefaultUserIdTokenValidator>();
+
+        return services;
+    }
+
+    // Binds the section when the host has an IConfiguration; hosts without one keep the defaults.
+    private sealed class UserIdTokenOptionsSetup(IServiceProvider serviceProvider) : IConfigureOptions<UserIdTokenOptions>
+    {
+        public void Configure(UserIdTokenOptions options)
+        {
+            serviceProvider.GetService<IConfiguration>()?.GetSection(UserIdTokenOptions.SectionName).Bind(options);
+        }
+    }
+
+    /// <summary>
     /// Register a <see cref="UdapDynamicClientRegistrationEndpoint"/> and a
     /// <see cref="UdapDynamicClientRegistrationValidator"/>.
     /// Remember to supply a IUdapClientRegistrationStore to access the certificate anchors

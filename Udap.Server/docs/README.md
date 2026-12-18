@@ -133,12 +133,48 @@ in the UDAP metadata and in `signed_metadata`. `Udap.Client` only uses a PAR end
 Clients build the request with `PushedAuthorizationRequestBuilder` (Udap.Model) and send it with
 `HttpClient.PushAuthorizationAsync` (Duende.IdentityModel).
 
+#### The user's ID token (`udap-user-id-token`)
+
+The case PAR is aimed at: the user has already proved their identity to an identity service through the
+client app, and the app presents that service's `id_token` to the data holder in the paper's
+`udap-user-id-token` extension object. The server verifies it at the PAR endpoint when told which identity
+services to trust:
+
+```json
+"UserIdToken": {
+  "Enabled": true,
+  "MaxTokenAge": "00:10:00",
+  "TrustedIssuers": [
+    {
+      "Issuer": "https://idp.example.com",
+      "Name": "Example identity service",
+      "Audiences": [ "the-apps-client-id-at-that-identity-service" ]
+    }
+  ]
+}
+```
+
+or in code with `services.AddUdapUserIdTokenValidation(options => ...)`.
+
+The token's issuer must be listed. Its signature is checked against the keys in the issuer's OpenID Connect
+discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
+carry an `aud` the issuer's entry lists. A token that fails any of these fails the PAR request with
+`invalid_request`. The `id_token` must be the compact, signed JWT as issued; the paper's "formatted as a JSON
+Object" cannot be verified and is refused.
+
+`Audiences` is the only tie between the token and the app presenting it. Left empty, any registered client can
+present a token issued to any other app, so list the audiences whenever they are known. The paper does not yet
+say how a data holder should make this check.
+
+The verified identity (`iss`, `sub`, the presenting `client_id`, expiry) is stored with the pushed parameters as
+`udap_pushed_user_identity`. A client cannot supply that entry itself. `UserIdTokenOptions.Enabled` is off by
+default: the object is then carried like any other extension and its token is not looked at, though the object
+must still be well formed. Register your own `IUserIdTokenValidator` to replace the checks.
+
 Not covered yet:
 
-- Validating the `id_token` of the paper's `udap-user-id-token` extension object, and using it to identify
-  the user at the authorization endpoint. This is the case PAR is aimed at: the user has already proved
-  their identity to an identity service through the client app, and the app presents that `id_token` to
-  the data holder. Only the constant names exist today.
+- Using the verified identity to sign the user in at the authorization endpoint without this server's own
+  login page.
 - Signed Request Objects (JAR, RFC 9101) inside a PAR.
 
 PAR and Tiered OAuth can be used together. PAR covers only the leg between the client and this server:
