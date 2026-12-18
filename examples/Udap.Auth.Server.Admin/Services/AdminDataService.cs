@@ -122,6 +122,7 @@ namespace Udap.Auth.Server.Admin.Services
                         c.ClientName,
                         c.Enabled,
                         c.Created,
+                        c.Updated,
                         c.LastAccessed,
                         GrantTypes = c.AllowedGrantTypes.Select(g => g.GrantType).ToList(),
                         Scopes = c.AllowedScopes.Select(s => s.Scope).ToList(),
@@ -160,6 +161,7 @@ namespace Udap.Auth.Server.Admin.Services
                         ClientName = client.ClientName,
                         Enabled = client.Enabled,
                         Created = client.Created,
+                        Updated = client.Updated,
                         LastAccessed = client.LastAccessed,
                         Issuer = Property(UdapServerConstants.ClientPropertyConstants.Issuer),
                         Community = communityId != null && communities.TryGetValue(communityId, out var name)

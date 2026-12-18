@@ -25,6 +25,10 @@ namespace Udap.Auth.Server.Admin.ViewModel
         public string? ClientName { get; set; }
         public bool Enabled { get; set; }
         public DateTime Created { get; set; }
+
+        /// <summary>When the client last registered again. Null when it registered once.</summary>
+        public DateTime? Updated { get; set; }
+
         public DateTime? LastAccessed { get; set; }
         public string? Issuer { get; set; }
         public string? Community { get; set; }

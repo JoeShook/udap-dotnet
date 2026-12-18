@@ -31,6 +31,8 @@
         <MudTh>Grant types</MudTh>
         <MudTh><MudTableSortLabel SortBy="new Func<RegisteredClient, object?>(x => x.Enabled)">Enabled</MudTableSortLabel></MudTh>
         <MudTh><MudTableSortLabel SortBy="new Func<RegisteredClient, object?>(x => x.Created)">Created (UTC)</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<RegisteredClient, object?>(x => x.Updated)">Updated (UTC)</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<RegisteredClient, object?>(x => x.LastAccessed)">Last used (UTC)</MudTableSortLabel></MudTh>
     </HeaderContent>
     <RowTemplate>
         <MudTd>
@@ -48,18 +50,17 @@
                      Color="@(context.Enabled ? Color.Success : Color.Error)" />
         </MudTd>
         <MudTd DataLabel="Created (UTC)">@context.Created.ToString("yyyy-MM-dd HH:mm")</MudTd>
+        <MudTd DataLabel="Updated (UTC)">@context.Updated?.ToString("yyyy-MM-dd HH:mm")</MudTd>
+        <MudTd DataLabel="Last used (UTC)">@context.LastAccessed?.ToString("yyyy-MM-dd HH:mm")</MudTd>
     </RowTemplate>
     <ChildRowContent>
         @if (context.ShowDetails)
         {
             <MudTr>
-                <td colspan="7">
+                <td colspan="9">
                     <MudPaper Class="pa-4 ma-2" Elevation="0" Outlined="true">
                         <MudText Typo="Typo.subtitle2">Issuer</MudText>
                         <MudText Typo="Typo.body2" Class="mb-3">@(context.Issuer ?? "not recorded")</MudText>
-
-                        <MudText Typo="Typo.subtitle2">Last used (UTC)</MudText>
-                        <MudText Typo="Typo.body2" Class="mb-3">@(context.LastAccessed?.ToString("yyyy-MM-dd HH:mm") ?? "never")</MudText>
 
                         <MudText Typo="Typo.subtitle2">Redirect URIs</MudText>
                         <MudText Typo="Typo.body2" Class="mb-3" Style="word-break: break-all">
