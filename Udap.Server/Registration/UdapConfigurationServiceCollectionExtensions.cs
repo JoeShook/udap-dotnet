@@ -26,6 +26,7 @@ using Udap.Model;
 using Udap.Server.Configuration;
 using Udap.Server.Hosting;
 using Udap.Server.Registration;
+using Udap.Server.Services;
 using Udap.Server.Validation;
 using Udap.Server.Validation.Default;
 using Udap.Model.Statement;
@@ -90,6 +91,7 @@ public static class UdapConfigurationServiceCollectionExtensions
                 sp.GetService<IHostEnvironment>()));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IUserIdTokenValidator, DefaultUserIdTokenValidator>();
+        services.TryAddTransient<IPushedUserIdentityService, DefaultPushedUserIdentityService>();
 
         return services;
     }
