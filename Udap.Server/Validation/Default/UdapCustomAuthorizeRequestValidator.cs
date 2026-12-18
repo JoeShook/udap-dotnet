@@ -13,6 +13,7 @@ using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Validation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Udap.Model;
 using Udap.Model.UdapAuthenticationExtensions;
@@ -44,6 +45,26 @@ public class UdapCustomAuthorizeRequestValidator : ICustomAuthorizeRequestValida
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ServerSettings _serverSettings;
     private readonly ILogger<UdapCustomAuthorizeRequestValidator> _logger;
+    private readonly IUserIdTokenValidator? _userIdTokenValidator;
+    private readonly IOptionsMonitor<UserIdTokenOptions>? _userIdTokenOptions;
+
+    /// <summary>
+    /// With a <see cref="IUserIdTokenValidator"/>, the ID token of a <c>udap-user-id-token</c> extension object
+    /// is verified when <see cref="UserIdTokenOptions.Enabled"/> is set.
+    /// </summary>
+    public UdapCustomAuthorizeRequestValidator(
+        IUdapAuthorizationExtensionValidator extensionValidator,
+        IEnumerable<IAuthorizationExtensionDeserializer> customDeserializers,
+        IHttpContextAccessor httpContextAccessor,
+        ServerSettings serverSettings,
+        ILogger<UdapCustomAuthorizeRequestValidator> logger,
+        IUserIdTokenValidator userIdTokenValidator,
+        IOptionsMonitor<UserIdTokenOptions> userIdTokenOptions)
+        : this(extensionValidator, customDeserializers, httpContextAccessor, serverSettings, logger)
+    {
+        _userIdTokenValidator = userIdTokenValidator;
+        _userIdTokenOptions = userIdTokenOptions;
+    }
 
     public UdapCustomAuthorizeRequestValidator(
         IUdapAuthorizationExtensionValidator extensionValidator,
@@ -68,8 +89,9 @@ public class UdapCustomAuthorizeRequestValidator : ICustomAuthorizeRequestValida
             return;
         }
 
-        // Only this validator may write the entry: it is what the token endpoint later trusts.
+        // Only this validator may write these entries: they are what the authorization and token endpoints later trust.
         request.Raw.Remove(Constants.PushedAuthorization.ExtensionsParameter);
+        request.Raw.Remove(Constants.PushedAuthorization.UserIdentityParameter);
 
         if (!IsUdapClient(request.Client))
         {
@@ -147,10 +169,49 @@ public class UdapCustomAuthorizeRequestValidator : ICustomAuthorizeRequestValida
             return;
         }
 
+        string? userIdentityJson = null;
+
+        if (_userIdTokenValidator != null && _userIdTokenOptions?.CurrentValue.Enabled == true
+            && extensions != null
+            && extensions.TryGetValue(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken, out var userIdTokenValue))
+        {
+            if (userIdTokenValue is not UdapUserIdTokenAuthorizationExtension userIdToken)
+            {
+                Fail(context, request, OidcConstants.AuthorizeErrors.InvalidRequest,
+                    $"Authorization extension '{UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken}' could not be read");
+                return;
+            }
+
+            var identityResult = await _userIdTokenValidator.ValidateAsync(new UserIdTokenValidationContext
+            {
+                Extension = userIdToken,
+                ClientId = request.ClientId ?? string.Empty,
+                CommunityId = request.Client.GetUdapCommunityId(),
+                SanUri = request.Client.GetUdapIssuer()
+            }, ct);
+
+            if (!identityResult.IsValid || identityResult.Identity == null)
+            {
+                _logger.LogError(
+                    "User ID token validation failed at the pushed authorization endpoint for client_id {ClientId}: {Error}",
+                    request.ClientId, identityResult.ErrorDescription);
+
+                Fail(context, request, OidcConstants.AuthorizeErrors.InvalidRequest, identityResult.ErrorDescription);
+                return;
+            }
+
+            userIdentityJson = JsonSerializer.Serialize(identityResult.Identity);
+        }
+
         // The Authentication Token has done its job; it is not kept with the pushed parameters.
         request.Raw.Remove(OidcConstants.TokenRequest.ClientAssertion);
         request.Raw.Remove(OidcConstants.TokenRequest.ClientAssertionType);
         request.Raw.Set(Constants.PushedAuthorization.ExtensionsParameter, extensionsJson);
+
+        if (userIdentityJson != null)
+        {
+            request.Raw.Set(Constants.PushedAuthorization.UserIdentityParameter, userIdentityJson);
+        }
     }
 
     private static void Fail(

@@ -11,13 +11,18 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Duende.IdentityModel.Client;
 using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using Udap.Client;
 using Udap.Client.Extensions;
 using Udap.Common.Models;
@@ -27,6 +32,7 @@ using Udap.Model.Registration;
 using Udap.Model.UdapAuthenticationExtensions;
 using Udap.Server.Configuration;
 using Udap.Server.Validation;
+using Udap.Server.Validation.Default;
 using UdapServer.Tests.Common;
 using Xunit.Abstractions;
 
@@ -297,6 +303,266 @@ public class PushedAuthorizationRequestTests
     }
 
     #region Helpers
+
+    // ---- udap-user-id-token: the ID token a client app brings from an identity service ----
+
+    private const string AppClientIdAtIdentityService = "app-at-identity-service";
+
+    [Fact]
+    public async Task Par_WithUserIdToken_FromTrustedIssuer_StoresTheVerifiedIdentity()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.False(parResponse.IsError, parResponse.Raw);
+
+        var identity = await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!);
+        Assert.NotNull(identity);
+        Assert.Equal(FakeIdentityService.Issuer, identity.Issuer);
+        Assert.Equal("user-123", identity.Subject);
+        Assert.Equal(clientId, identity.ClientId);
+        Assert.True(identity.Expires > DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_IsNotVerified_UnlessEnabled()
+    {
+        // The default: the object is carried like any other extension, and nothing is stored as an identity.
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline();
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.False(parResponse.IsError, parResponse.Raw);
+        Assert.Null(await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!));
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_FromAnIssuerThatIsNotTrusted_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, trustedIssuer: "https://another-identity-service"));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        AssertUserIdTokenRejected(parResponse, "issuer is not trusted");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_SignedByAnotherKey_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var impostor = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        // Same issuer name and key id, but not the key the identity service publishes.
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            impostor.IssueIdToken("user-123", AppClientIdAtIdentityService, keyId: identityService.KeyId));
+
+        AssertUserIdTokenRejected(parResponse, "id_token is not valid");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_ThatHasExpired_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService,
+                issuedAt: DateTime.UtcNow.AddHours(-2), expires: DateTime.UtcNow.AddHours(-1)));
+
+        AssertUserIdTokenRejected(parResponse, "id_token is not valid");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_IssuedToAnotherApp_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", "some-other-app"));
+
+        AssertUserIdTokenRejected(parResponse, "id_token is not valid");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_OlderThanMaxTokenAge_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, maxTokenAge: TimeSpan.FromMinutes(10)));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        // Still within its own lifetime, but issued an hour ago.
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService,
+                issuedAt: DateTime.UtcNow.AddHours(-1), expires: DateTime.UtcNow.AddHours(1)));
+
+        AssertUserIdTokenRejected(parResponse, "too old");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_AsAJsonObject_IsRejected()
+    {
+        // The working paper describes id_token as "formatted as a JSON Object". Decoded claims carry no signature.
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parRequest = BasicParRequest(clientId, clientCert)
+            .WithExtension(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken,
+                new Dictionary<string, object>
+                {
+                    ["version"] = 1,
+                    ["id_token"] = new Dictionary<string, string> { ["iss"] = FakeIdentityService.Issuer, ["sub"] = "user-123" }
+                })
+            .Build();
+
+        var parResponse = await pipeline.BackChannelClient.PushAuthorizationAsync(parRequest);
+
+        Assert.True(parResponse.IsError);
+        Assert.Equal("invalid_request", parResponse.Error);
+        Assert.Contains("compact, signed JWT", parResponse.Raw);
+    }
+
+    [Fact]
+    public async Task Par_ClientCannotPushAUserIdentityOfItsOwn()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parRequest = BasicParRequest(clientId, clientCert).Build();
+        parRequest.Parameters.Add(Udap.Server.Constants.PushedAuthorization.UserIdentityParameter,
+            JsonSerializer.Serialize(new PushedUserIdentity { Issuer = FakeIdentityService.Issuer, Subject = "someone-else", ClientId = clientId }));
+
+        var parResponse = await pipeline.BackChannelClient.PushAuthorizationAsync(parRequest);
+
+        Assert.False(parResponse.IsError, parResponse.Raw);
+        Assert.Null(await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!));
+    }
+
+    private static Task<PushedAuthorizationResponse> PushWithUserIdToken(
+        UdapAuthServerPipeline pipeline, string clientId, X509Certificate2 clientCert, string idToken)
+    {
+        var parRequest = BasicParRequest(clientId, clientCert)
+            .WithExtension(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken,
+                new UdapUserIdTokenAuthorizationExtension { IdToken = idToken, UseCase = "patient-access" })
+            .Build();
+
+        return pipeline.BackChannelClient.PushAuthorizationAsync(parRequest);
+    }
+
+    private static void AssertUserIdTokenRejected(PushedAuthorizationResponse parResponse, string because)
+    {
+        Assert.True(parResponse.IsError);
+        Assert.Equal("invalid_request", parResponse.Error);
+        Assert.Contains("udap-user-id-token", parResponse.Raw);
+        Assert.Contains(because, parResponse.Raw);
+    }
+
+    private static async Task<PushedUserIdentity?> ReadPushedUserIdentity(UdapAuthServerPipeline pipeline, string requestUri)
+    {
+        var reference = requestUri[Udap.Server.Constants.PushedAuthorization.RequestUriPrefix.Length..];
+        var pushed = await pipeline.Resolve<IPushedAuthorizationService>().GetPushedAuthorizationRequestAsync(reference, CancellationToken.None);
+        Assert.NotNull(pushed);
+
+        var json = pushed.PushedParameters[Udap.Server.Constants.PushedAuthorization.UserIdentityParameter];
+
+        return json == null ? null : JsonSerializer.Deserialize<PushedUserIdentity>(json);
+    }
+
+    /// <summary>
+    /// An identity service that exists only as a signing key and the two documents an authorization server reads
+    /// from it: OpenID Connect discovery and its key set.
+    /// </summary>
+    private sealed class FakeIdentityService : HttpMessageHandler
+    {
+        public const string Issuer = "https://identity-service.example";
+
+        private readonly RSA _rsa = RSA.Create(2048);
+
+        public string KeyId { get; } = Guid.NewGuid().ToString("N");
+
+        /// <summary>Server settings that trust this identity service for tokens issued to <paramref name="audience"/>.</summary>
+        public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null)
+        {
+            return services =>
+            {
+                services.Configure<UserIdTokenOptions>(options =>
+                {
+                    options.Enabled = true;
+                    options.MaxTokenAge = maxTokenAge;
+                    options.TrustedIssuers.Add(new TrustedUserIdTokenIssuer { Issuer = trustedIssuer, Name = "test", Audiences = [audience] });
+                });
+                services.AddHttpClient(DefaultUserIdTokenValidator.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => this);
+            };
+        }
+
+        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null)
+        {
+            var key = new RsaSecurityKey(_rsa) { KeyId = keyId ?? KeyId };
+            var now = issuedAt ?? DateTime.UtcNow;
+
+            return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = Issuer,
+                Audience = audience,
+                Subject = new ClaimsIdentity([new Claim("sub", subject)]),
+                IssuedAt = now,
+                NotBefore = now,
+                Expires = expires ?? now.AddMinutes(5),
+                SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256)
+            });
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            string? json = null;
+
+            if (path == "/.well-known/openid-configuration")
+            {
+                json = JsonSerializer.Serialize(new { issuer = Issuer, jwks_uri = Issuer + "/jwks" });
+            }
+            else if (path == "/jwks")
+            {
+                var jwk = JsonWebKeyConverter.ConvertFromRSASecurityKey(new RsaSecurityKey(_rsa.ExportParameters(false)) { KeyId = KeyId });
+                json = JsonSerializer.Serialize(new { keys = new[] { new { kty = jwk.Kty, kid = jwk.Kid, use = "sig", alg = "RS256", n = jwk.N, e = jwk.E } } });
+            }
+
+            return Task.FromResult(json == null
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") });
+        }
+
+        // The handler is shared by every HttpClient the factory makes for this name.
+        protected override void Dispose(bool disposing)
+        {
+        }
+    }
 
     private static PushedAuthorizationRequestBuilder BasicParRequest(string clientId, X509Certificate2 clientCert, Pkce? pkce = null)
     {
