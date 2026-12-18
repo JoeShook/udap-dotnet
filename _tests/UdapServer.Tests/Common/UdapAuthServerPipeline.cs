@@ -359,6 +359,13 @@ public class UdapAuthServerPipeline
 
         var result = await service.SignInAsync(ctx, ctx.Request.Query[Options.UserInteraction.CustomRedirectReturnUrlParameter].FirstOrDefault());
 
+        // The service only ever returns a path on this server.
+        if (!UdapReturnUrl.IsLocalUrl(result.Url))
+        {
+            ctx.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            return;
+        }
+
         ctx.Response.Redirect(result.Url!);
     }
 

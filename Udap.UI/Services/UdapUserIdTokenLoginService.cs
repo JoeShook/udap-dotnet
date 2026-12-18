@@ -70,7 +70,7 @@ public class UdapUserIdTokenLoginService : IUdapUserIdTokenLoginService
 
         // Not an authorization request of this server: the URL is not trusted, so it is not followed.
         var context = await _interaction.GetAuthorizationContextAsync(returnUrl, ct);
-        if (context == null || string.IsNullOrEmpty(returnUrl))
+        if (context == null || string.IsNullOrEmpty(returnUrl) || !UdapReturnUrl.IsLocalUrl(returnUrl))
         {
             return UdapInteractionResult.Redirect("~/");
         }
