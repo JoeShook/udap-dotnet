@@ -171,10 +171,31 @@ The verified identity (`iss`, `sub`, the presenting `client_id`, expiry) is stor
 default: the object is then carried like any other extension and its token is not looked at, though the object
 must still be well formed. Register your own `IUserIdTokenValidator` to replace the checks.
 
+##### Signing the user in from it
+
+With `"SignInUser": true` as well, the user is not asked to sign in again at this server. When the browser
+arrives with the `request_uri` and has no session, the authorization endpoint sends it to
+`UserIdTokenOptions.SignInPath` (default `/UdapAccount/UserIdToken`, a Udap.UI page) instead of the login page.
+That page reads the verified identity from the server's pushed request store, finds the local user linked to
+that issuer and subject through `IUdapUserStore.FindByExternalProviderAsync(issuer, subject)`, signs them in and
+returns to the authorization request. Consent is shown as usual.
+
+- A user seen for the first time is created with `IUdapUserStore.AutoProvisionAsync`, as for Tiered OAuth. Set
+  `"AutoProvisionUsers": false` to send unknown users to the login page instead. A data holder that must match
+  the person to its own records does that in its `IUdapUserStore`.
+- The login page is still used when the client sends `prompt=login` or `prompt=select_account`, when the ID
+  token expired before the browser arrived, and when the user already has a session that does not satisfy the
+  request (`max_age`, an identity provider restriction).
+- A user who already has a session here keeps it; the pushed identity does not replace it.
+- Only an identity stored by the PAR endpoint counts. The same parameter on a request sent straight to the
+  authorization endpoint is ignored, and the sign-in path does nothing for a request that was not pushed.
+- A host with its own pages points `SignInPath` at a page that calls `IUdapUserIdTokenLoginService.SignInAsync`.
+
+Whoever holds a `request_uri` can send a browser to it, and that browser is then signed in here as the user the
+ID token names. This is the same property a login link has; keep `request_uri` lifetimes short.
+
 Not covered yet:
 
-- Using the verified identity to sign the user in at the authorization endpoint without this server's own
-  login page.
 - Signed Request Objects (JAR, RFC 9101) inside a PAR.
 
 PAR and Tiered OAuth can be used together. PAR covers only the leg between the client and this server:

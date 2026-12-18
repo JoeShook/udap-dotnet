@@ -62,6 +62,26 @@ public class UserIdTokenOptions
     /// Require https for an issuer's discovery document and keys. Default true; turn off only for local testing.
     /// </summary>
     public bool RequireHttpsMetadata { get; set; } = true;
+
+    /// <summary>
+    /// Sign the user in from the verified ID token when the browser arrives at the authorization endpoint,
+    /// instead of showing the login page. Needs <see cref="Enabled"/>. Default false: the token is verified
+    /// and the user still signs in here.
+    /// </summary>
+    public bool SignInUser { get; set; }
+
+    /// <summary>
+    /// The local path that signs the user in when <see cref="SignInUser"/> is set. The default is the
+    /// Udap.UI page; a host with its own pages points it at one that calls
+    /// <c>IUdapUserIdTokenLoginService</c>.
+    /// </summary>
+    public string SignInPath { get; set; } = "/UdapAccount/UserIdToken";
+
+    /// <summary>
+    /// Create a local user the first time an identity (issuer and subject) is seen. Default true, as for
+    /// Tiered OAuth. When false, an identity with no linked local user gets the login page.
+    /// </summary>
+    public bool AutoProvisionUsers { get; set; } = true;
 }
 
 /// <summary>An identity service whose ID tokens this authorization server accepts.</summary>

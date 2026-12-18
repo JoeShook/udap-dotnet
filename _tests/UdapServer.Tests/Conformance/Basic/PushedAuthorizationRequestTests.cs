@@ -463,6 +463,197 @@ public class PushedAuthorizationRequestTests
         Assert.Null(await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!));
     }
 
+    // ---- udap-user-id-token: signing the user in from the verified identity ----
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_SignsTheUserIn_WithoutTheLoginPage()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+        Assert.False(parResponse.IsError, parResponse.Raw);
+
+        var final = await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(pipeline.UserIdTokenSignInWasCalled);
+        Assert.False(pipeline.LoginWasCalled);
+        Assert.StartsWith(RedirectUri, final.ToString());
+        Assert.True(QueryHelpers.ParseQuery(final.Query).ContainsKey("code"), final.ToString());
+
+        var user = pipeline.Resolve<Duende.IdentityServer.Test.TestUserStore>()
+            .FindByExternalProvider(FakeIdentityService.Issuer, "user-123");
+        Assert.NotNull(user);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_SignsTheSameUserIn_EveryTime()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+        var users = pipeline.Resolve<Duende.IdentityServer.Test.TestUserStore>();
+
+        var first = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+        await FollowAuthorize(pipeline, clientId, first.RequestUri!);
+        var subject = users.FindByExternalProvider(FakeIdentityService.Issuer, "user-123").SubjectId;
+
+        pipeline.RemoveLoginCookie();
+        pipeline.EventService = new TestEventService(); // it keeps one event of each type
+
+        var second = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+        var final = await FollowAuthorize(pipeline, clientId, second.RequestUri!);
+
+        Assert.True(QueryHelpers.ParseQuery(final.Query).ContainsKey("code"), final.ToString());
+        Assert.False(pipeline.LoginWasCalled);
+        Assert.Equal(subject, users.FindByExternalProvider(FakeIdentityService.Issuer, "user-123").SubjectId);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_ShowsTheLoginPage_UnlessSignInIsEnabled()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(pipeline.LoginWasCalled);
+        Assert.False(pipeline.UserIdTokenSignInWasCalled);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_ShowsTheLoginPage_WhenTheClientAsksForLogin()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parRequest = BasicParRequest(clientId, clientCert)
+            .WithExtension(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken,
+                new UdapUserIdTokenAuthorizationExtension { IdToken = identityService.IssueIdToken("user-123", AppClientIdAtIdentityService) })
+            .Build();
+        parRequest.Parameters.Add("prompt", "login");
+        var parResponse = await pipeline.BackChannelClient.PushAuthorizationAsync(parRequest);
+        Assert.False(parResponse.IsError, parResponse.Raw);
+
+        await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(pipeline.LoginWasCalled);
+        Assert.False(pipeline.UserIdTokenSignInWasCalled);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_ShowsTheLoginPage_ForAnUnknownUser_WhenUsersAreNotProvisioned()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(services =>
+        {
+            identityService.Trust(AppClientIdAtIdentityService, signInUser: true)(services);
+            services.Configure<UserIdTokenOptions>(options => options.AutoProvisionUsers = false);
+        });
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(pipeline.UserIdTokenSignInWasCalled);
+        Assert.True(pipeline.LoginWasCalled);
+        Assert.Null(pipeline.Resolve<Duende.IdentityServer.Test.TestUserStore>()
+            .FindByExternalProvider(FakeIdentityService.Issuer, "user-123"));
+    }
+
+    [Fact]
+    public async Task SignInPath_IgnoresAUserIdentitySentOnTheFrontChannel()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var forged = JsonSerializer.Serialize(new PushedUserIdentity
+        {
+            Issuer = FakeIdentityService.Issuer,
+            Subject = "someone-else",
+            ClientId = clientId,
+            Expires = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()
+        });
+
+        var authorizeUrl = QueryHelpers.AddQueryString(IdentityServerPipeline.AuthorizeEndpoint, new Dictionary<string, string?>
+        {
+            ["client_id"] = clientId,
+            ["response_type"] = "code",
+            ["scope"] = "openid",
+            ["redirect_uri"] = RedirectUri,
+            ["state"] = Guid.NewGuid().ToString(),
+            ["code_challenge"] = new Pkce().CodeChallenge,
+            ["code_challenge_method"] = "S256",
+            [Udap.Server.Constants.PushedAuthorization.UserIdentityParameter] = forged
+        });
+
+        // The authorization endpoint itself sends this request to the login page.
+        await Follow(pipeline, new Uri(authorizeUrl));
+        Assert.True(pipeline.LoginWasCalled);
+        Assert.False(pipeline.UserIdTokenSignInWasCalled);
+
+        // Sent straight to the sign-in path, the same request is not signed in either.
+        pipeline.LoginWasCalled = false;
+        var returnUrl = new Uri(authorizeUrl).PathAndQuery.Replace("/connect/authorize", "/connect/authorize/callback");
+        await Follow(pipeline, new Uri(QueryHelpers.AddQueryString(IdentityServerPipeline.BaseUrl + "/udapaccount/useridtoken", "returnUrl", returnUrl)));
+
+        Assert.True(pipeline.LoginWasCalled);
+        Assert.Null(pipeline.Resolve<Duende.IdentityServer.Test.TestUserStore>()
+            .FindByExternalProvider(FakeIdentityService.Issuer, "someone-else"));
+        Assert.Null(pipeline.BrowserClient.GetCookie(IdentityServerPipeline.BaseUrl, Duende.IdentityServer.IdentityServerConstants.DefaultCookieAuthenticationScheme));
+    }
+
+    private Task<Uri> FollowAuthorize(UdapAuthServerPipeline pipeline, string clientId, string requestUri)
+    {
+        return Follow(pipeline, new Uri(AuthorizeUrl(clientId, requestUri)));
+    }
+
+    /// <summary>Follows redirects inside the authorization server and returns the first URL that is outside it, or the last one inside.</summary>
+    private async Task<Uri> Follow(UdapAuthServerPipeline pipeline, Uri url)
+    {
+        pipeline.BrowserClient.AllowAutoRedirect = false;
+
+        for (var hop = 0; hop < 8; hop++)
+        {
+            var response = await pipeline.BrowserClient.GetAsync(url);
+            _testOutputHelper.WriteLine($"{(int)response.StatusCode} {url}");
+
+            if (response.Headers.Location == null)
+            {
+                return url;
+            }
+
+            var next = new Uri(url, response.Headers.Location);
+
+            if (!next.ToString().StartsWith(IdentityServerPipeline.BaseUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                return next;
+            }
+
+            url = next;
+        }
+
+        throw new InvalidOperationException("Too many redirects");
+    }
+
     private static Task<PushedAuthorizationResponse> PushWithUserIdToken(
         UdapAuthServerPipeline pipeline, string clientId, X509Certificate2 clientCert, string idToken)
     {
@@ -506,13 +697,14 @@ public class PushedAuthorizationRequestTests
         public string KeyId { get; } = Guid.NewGuid().ToString("N");
 
         /// <summary>Server settings that trust this identity service for tokens issued to <paramref name="audience"/>.</summary>
-        public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null)
+        public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null, bool signInUser = false)
         {
             return services =>
             {
                 services.Configure<UserIdTokenOptions>(options =>
                 {
                     options.Enabled = true;
+                    options.SignInUser = signInUser;
                     options.MaxTokenAge = maxTokenAge;
                     options.TrustedIssuers.Add(new TrustedUserIdTokenIssuer { Issuer = trustedIssuer, Name = "test", Audiences = [audience] });
                 });

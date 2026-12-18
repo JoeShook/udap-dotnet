@@ -43,6 +43,7 @@ public static class IdentityServerBuilderExtensionsAdditional
         builder.Services.TryAddTransient<ICustomAuthorizeRequestValidator, UdapCustomAuthorizeRequestValidator>();
         builder.Services.AddUdapUserIdTokenValidation();
         builder.Services.TryAddTransient<IAuthorizeResponseGenerator, UdapAuthorizeResponseGenerator>();
+        builder.Services.TryAddTransient<IAuthorizeInteractionResponseGenerator, UdapAuthorizeInteractionResponseGenerator>();
         builder.Services.AddTransient<ISecretParser, UdapJwtBearerClientAssertionSecretParser>();
         builder.Services.AddTransient<ISecretValidator, UdapJwtSecretValidator>();
 
