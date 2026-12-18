@@ -17,6 +17,11 @@
     pushed authorization request (the <code>udap-user-id-token</code> extension). A token from an issuer that is
     not listed and enabled here is refused.
 </MudText>
+<MudText Class="mb-2">
+    Trust is in the identity service, not in each app. An app is not known here before it registers, and nothing
+    it registers with names its client at the identity service. The app is authenticated by its UDAP certificate
+    and signs the request that carries the token; the token's issuer, signature, lifetime and age are checked.
+</MudText>
 <MudText Typo="Typo.body2" Class="mb-4">
     The list is used only while the authorization server has <code>UserIdToken:Enabled</code> set. A change takes
     effect on the next request.
@@ -41,8 +46,8 @@
                           UserAttributes="@(TestId("trusted-idp-jwks-uri"))" />
         </MudItem>
         <MudItem xs="12">
-            <MudTextField @bind-Value="_edit.Audiences" Label="Audiences" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"
-                          HelperText="The client IDs the identity service issued to the apps allowed to present its tokens, separated by spaces or new lines. Empty accepts a token issued to any app."
+            <MudTextField @bind-Value="_edit.Audiences" Label="Only these audiences (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2"
+                          HelperText="Normally empty. To accept this service's tokens only when they were issued to particular apps, list the client IDs the service gave those apps, separated by spaces or new lines."
                           UserAttributes="@(TestId("trusted-idp-audiences"))" />
         </MudItem>
         <MudItem xs="12" Class="d-flex align-center">
@@ -56,20 +61,13 @@
                        UserAttributes="@(TestId("trusted-idp-save"))">@(_edit.Id == 0 ? "Add" : "Save")</MudButton>
         </MudItem>
     </MudGrid>
-    @if (string.IsNullOrWhiteSpace(_edit.Audiences))
-    {
-        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
-            With no audiences, any client registered at this authorization server can present a token this identity
-            service issued to any other app.
-        </MudAlert>
-    }
 </MudPaper>
 
 <MudTable Items="@_services" Dense="true" Hover="true" Loading="@_loading">
     <HeaderContent>
         <MudTh>Issuer</MudTh>
         <MudTh>Name</MudTh>
-        <MudTh>Audiences</MudTh>
+        <MudTh>Only audiences</MudTh>
         <MudTh>Signing keys</MudTh>
         <MudTh>Enabled</MudTh>
         <MudTh></MudTh>
@@ -80,7 +78,7 @@
         <MudTd DataLabel="Audiences" Style="word-break: break-all">
             @if (string.IsNullOrWhiteSpace(context.Audiences))
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning">any</MudChip>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">any app</MudText>
             }
             else
             {
