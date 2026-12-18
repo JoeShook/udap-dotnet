@@ -23,6 +23,13 @@
 # string or an open access configuration, which fails the deploy), and the smoke job checks that an anonymous
 # request to the repository variable AUTH_ADMIN_URL, when set, is turned away.
 #
+# Database migrations. No server migrates its database when it starts, so the deploy job does it first, for the
+# servers that use the authorization server's database (auth-server and auth-admin): it scripts the UdapDbContext
+# migrations of migrations/UdapDb.Postgres at the tagged commit as an idempotent script, and runs it through the
+# Cloud SQL Auth Proxy with the connection string of the server's settings secret. The script applies only the
+# migrations the database's history table does not list, so a deploy with nothing new changes nothing. Only
+# UdapDbContext is migrated here: the Duende IdentityServer contexts are still migrated by hand.
+#
 # One-time setup: tools/gcp-github-deploy-setup.sh (Workload Identity Federation, no stored keys) and
 # tools/upload-deploy-files.sh <server> for each server. Repository variables: GCP_WIF_PROVIDER, GCP_DEPLOY_SA.
 
@@ -58,6 +65,9 @@ env:
   GCP_PROJECT: udap-idp
   GCP_REGION: us-west1
   DEPLOY_FILES_BUCKET: gs://udap-idp-deploy-files
+  CLOUD_SQL_INSTANCE: udap-idp:us-west1:udap-pg
+  CLOUD_SQL_PROXY_VERSION: 2.28.3
+  CLOUD_SQL_PROXY_SHA256: a7005c702c875987bcece83230403f456a1388e4517faffaad9ff688fd2202a2
 
 jobs:
   prepare:
@@ -69,6 +79,9 @@ jobs:
       service: ${{ steps.server.outputs.service }}
       smoke_url: ${{ steps.server.outputs.smoke_url }}
       deploy_files: ${{ steps.server.outputs.deploy_files }}
+      db_secret: ${{ steps.server.outputs.db_secret }}
+      db_history_table: ${{ steps.server.outputs.db_history_table }}
+      db_history_schema: ${{ steps.server.outputs.db_history_schema }}
     steps:
     - name: Work out the server and version
       id: server
@@ -89,11 +102,16 @@ jobs:
 
         # smoke_url: a public page the new revision must answer with JSON. Empty for a server that answers
         # nobody anonymously. deploy_files: whether the server has untracked files in the bucket.
+        # db_secret: the settings secret whose ConnectionStrings:DefaultConnection names the database to migrate
+        # before the deploy. Empty for a server whose database this workflow does not migrate. db_history_*: the
+        # table that lists the database's applied migrations.
         deploy_files=true
+        db_secret=; db_history_table=; db_history_schema=
         case "$server" in
           auth-server)
             directory=examples/Udap.Auth.Server; service=udap-auth-server
-            smoke_url=https://securedcontrols.net/.well-known/openid-configuration ;;
+            smoke_url=https://securedcontrols.net/.well-known/openid-configuration
+            db_secret=udap_auth_appsettings; db_history_table=__migrations_history; db_history_schema=udap ;;
           idp)
             directory=examples/Udap.Identity.Provider; service=udap-idenity-provider
             smoke_url=https://idp1.securedcontrols.net/.well-known/openid-configuration ;;
@@ -102,7 +120,8 @@ jobs:
             smoke_url=https://fhirlabs.net/fhir/r4/.well-known/udap ;;
           auth-admin)
             directory=examples/Udap.Auth.Server.Admin; service=udap-auth-admin
-            smoke_url=; deploy_files=false ;;
+            smoke_url=; deploy_files=false
+            db_secret=udap_auth_appsettings; db_history_table=__migrations_history; db_history_schema=udap ;;
           *)
             echo "::error::'$server' is not a server this workflow deploys"
             exit 1 ;;
@@ -112,6 +131,7 @@ jobs:
           echo "server=$server"; echo "version=$ver"
           echo "directory=$directory"; echo "service=$service"; echo "smoke_url=$smoke_url"
           echo "deploy_files=$deploy_files"
+          echo "db_secret=$db_secret"; echo "db_history_table=$db_history_table"; echo "db_history_schema=$db_history_schema"
         } >> "$GITHUB_OUTPUT"
         echo "Deploying $server ($directory → $service) version $ver"
 
@@ -181,6 +201,82 @@ jobs:
         if [ "$latest" != "True" ]; then
           echo "::error::$SERVICE sends its traffic to fixed revisions ($rev), not to the latest one, so a new revision would get no traffic. Once the latest revision is the one to serve, run: gcloud run services update-traffic $SERVICE --region $GCP_REGION --project $GCP_PROJECT --to-latest. Then run this workflow again."
           exit 1
+        fi
+
+    - name: Setup .NET
+      if: needs.prepare.outputs.db_secret != ''
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: 10.0.x
+
+    # Scripting needs no database: it reads the migrations compiled into the project. The script is printed, so
+    # the run shows every statement the next step may execute.
+    - name: Script the database migrations
+      if: needs.prepare.outputs.db_secret != ''
+      working-directory: migrations/UdapDb.Postgres
+      env:
+        ConnStrName: none
+        MigrationsHistoryTable: ${{ needs.prepare.outputs.db_history_table }}
+        MigrationsHistorySchema: ${{ needs.prepare.outputs.db_history_schema }}
+      run: |
+        dotnet tool restore
+        dotnet restore
+        dotnet dotnet-ef migrations script --idempotent -c UdapDbContext -o "$RUNNER_TEMP/migrate.sql"
+        sed -i '1s/^\xEF\xBB\xBF//' "$RUNNER_TEMP/migrate.sql"
+        cat "$RUNNER_TEMP/migrate.sql"
+
+    # The database is migrated before the new revision is built, so a failed migration stops the deploy while the
+    # old revision still serves. The password goes from Secret Manager into a password file only this step reads;
+    # it is never printed.
+    - name: Apply the database migrations
+      if: needs.prepare.outputs.db_secret != ''
+      env:
+        DB_SECRET: ${{ needs.prepare.outputs.db_secret }}
+        HISTORY_TABLE: ${{ needs.prepare.outputs.db_history_table }}
+        HISTORY_SCHEMA: ${{ needs.prepare.outputs.db_history_schema }}
+      run: |
+        set -euo pipefail
+        command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q postgresql-client; }
+
+        proxy="$RUNNER_TEMP/cloud-sql-proxy"
+        curl -fsSL -o "$proxy" \
+          "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v$CLOUD_SQL_PROXY_VERSION/cloud-sql-proxy.linux.amd64"
+        echo "$CLOUD_SQL_PROXY_SHA256  $proxy" | sha256sum --check --quiet
+        chmod +x "$proxy"
+
+        export PGPASSFILE="$RUNNER_TEMP/pgpass"
+        "$proxy" --port 55432 "$CLOUD_SQL_INSTANCE" > "$RUNNER_TEMP/cloud-sql-proxy.log" 2>&1 &
+        proxy_pid=$!
+        trap 'kill "$proxy_pid" 2>/dev/null || true; rm -f "$PGPASSFILE"' EXIT
+        for i in $(seq 1 30); do
+          if (exec 3<>/dev/tcp/127.0.0.1/55432) 2>/dev/null; then break; fi
+          if ! kill -0 "$proxy_pid" 2>/dev/null || [ "$i" = 30 ]; then
+            echo "::error::The Cloud SQL Auth Proxy did not start."
+            cat "$RUNNER_TEMP/cloud-sql-proxy.log"
+            exit 1
+          fi
+          sleep 1
+        done
+
+        # Writes the password file and prints the database and user names, which are not secret.
+        names=$(gcloud secrets versions access latest --secret "$DB_SECRET" --project "$GCP_PROJECT" \
+          | python3 .github/scripts/pgpass-from-appsettings.py 127.0.0.1 55432 "$PGPASSFILE")
+        export PGHOST=127.0.0.1 PGPORT=55432 PGSSLMODE=disable
+        PGDATABASE=$(echo "$names" | sed -n 1p); PGUSER=$(echo "$names" | sed -n 2p)
+        export PGDATABASE PGUSER
+
+        history="${HISTORY_SCHEMA:+\"$HISTORY_SCHEMA\".}\"$HISTORY_TABLE\""
+        applied() { psql -X -At -v ON_ERROR_STOP=1 -c "select \"MigrationId\" from $history order by 1" | sort; }
+        # A database never migrated has no history table yet: then every migration is new.
+        applied > "$RUNNER_TEMP/before.txt" 2>/dev/null || : > "$RUNNER_TEMP/before.txt"
+        psql -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/migrate.sql"
+        applied > "$RUNNER_TEMP/after.txt"
+
+        new=$(comm -13 "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt")
+        if [ -z "$new" ]; then
+          echo "Database $PGDATABASE: no migration to apply." | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          { echo "Database $PGDATABASE: applied"; echo "$new" | sed 's/^/- /'; } | tee -a "$GITHUB_STEP_SUMMARY"
         fi
 
     - name: Build and deploy (cloudbuild.yaml)
