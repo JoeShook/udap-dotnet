@@ -1,7 +1,7 @@
 # Deploys one example server to its Cloud Run service when a deploy tag is pushed:
 #
 #   auth-server/v0.9.28.1   examples/Udap.Auth.Server        → udap-auth-server       (securedcontrols.net)
-#   idp/v0.9.28.1           examples/Udap.Identity.Provider  → udap-idenity-provider  (idp1.securedcontrols.net)
+#   idp/v0.9.28.1           examples/Udap.Identity.Provider  → udap-idenity-provider  (kappi.securedcontrols.net)
 #   proxy-server/v0.9.28.1  examples/Udap.Proxy.Server       → udap-proxy-server       (fhirlabs.net)
 #   auth-admin/v0.9.28.1    examples/Udap.Auth.Server.Admin  → udap-auth-admin         (behind Identity-Aware Proxy)
 #
@@ -114,7 +114,7 @@ jobs:
             db_secret=udap_auth_appsettings; db_history_table=__migrations_history; db_history_schema=udap ;;
           idp)
             directory=examples/Udap.Identity.Provider; service=udap-idenity-provider
-            smoke_url=https://idp1.securedcontrols.net/.well-known/openid-configuration ;;
+            smoke_url=https://kappi.securedcontrols.net/.well-known/openid-configuration ;;
           proxy-server)
             directory=examples/Udap.Proxy.Server; service=udap-proxy-server
             smoke_url=https://fhirlabs.net/fhir/r4/.well-known/udap ;;
