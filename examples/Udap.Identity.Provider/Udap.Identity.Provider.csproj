@@ -82,6 +82,9 @@
     <None Update="CertStore\issued\udap-sandbox-surescripts-2.p12">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <None Update="CertStore\issued\kappi.securedcontrols.net.server.p12">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="CertStore\issued\pqc.idp1.securedcontrols.net.p12">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
