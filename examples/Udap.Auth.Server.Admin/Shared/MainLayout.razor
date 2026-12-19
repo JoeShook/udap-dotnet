@@ -1,6 +1,8 @@
 ﻿@inherits LayoutComponentBase
 
-<MudThemeProvider />
+@inject IJSRuntime Js
+
+<MudThemeProvider @ref="_themeProvider" @bind-IsDarkMode="_darkMode" />
 <MudDialogProvider />
 <MudSnackbarProvider />
 <MudPopoverProvider />
@@ -13,6 +15,39 @@
                        OnClick="@((e) => DrawerToggle())" />
         <MudText Typo="Typo.h6" Class="ml-2">UDAP Auth Server Admin</MudText>
         <MudSpacer />
+
+        <MudTooltip Text="@(_darkMode ? "Switch to light mode" : "Switch to dark mode")">
+            <MudIconButton Icon="@(_darkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                           Color="Color.Inherit" data-testid="theme-toggle"
+                           aria-label="@(_darkMode ? "Switch to light mode" : "Switch to dark mode")"
+                           OnClick="ToggleTheme" />
+        </MudTooltip>
+
+        <MudMenu Icon="@Icons.Material.Filled.Info" Color="Color.Inherit" Class="mr-2"
+                 AriaLabel="About this server" data-testid="about-menu"
+                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+            <div class="pa-4" style="min-width: 22rem;" data-testid="about-panel">
+                <MudText Typo="Typo.subtitle1" GutterBottom="true">About this server</MudText>
+                <MudSimpleTable Dense="true" Elevation="0" Style="background: transparent;">
+                    <tbody>
+                        <tr><td>Admin tool</td><td data-testid="about-version">@BuildInfo.Version</td></tr>
+                        <tr><td>Udap.Server</td><td>@BuildInfo.UdapVersion</td></tr>
+                        <tr><td>Started</td><td>@BuildInfo.Started.ToString("yyyy-MM-dd HH:mm") UTC</td></tr>
+                        <tr><td>Operating system</td><td>@BuildInfo.OperatingSystem</td></tr>
+                        <tr><td>Runtime</td><td>@BuildInfo.Runtime</td></tr>
+                        <tr><td>Cryptography</td><td>@BuildInfo.Cryptography</td></tr>
+                        <tr>
+                            <td>ML-DSA</td>
+                            <td>
+                                <MudText Typo="Typo.body2" Color="@(BuildInfo.MlDsaSupported ? Color.Success : Color.Warning)">
+                                    @(BuildInfo.MlDsaSupported ? "Available" : "Not available on this host")
+                                </MudText>
+                            </td>
+                        </tr>
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        </MudMenu>
 
         @if (_email != null)
         {
@@ -38,8 +73,41 @@
 
 
 @code {
+    private const string ThemeKey = "udap-admin-theme";
+
     bool _drawerOpen = true;
     string? _email;
+    bool _darkMode;
+    MudThemeProvider? _themeProvider;
+
+    // The saved choice wins; with none, follow the browser's light or dark setting.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _themeProvider == null)
+        {
+            return;
+        }
+
+        var saved = await Js.InvokeAsync<string?>("localStorage.getItem", ThemeKey);
+        var dark = saved switch
+        {
+            "dark" => true,
+            "light" => false,
+            _ => await _themeProvider.GetSystemDarkModeAsync()
+        };
+
+        if (dark != _darkMode)
+        {
+            _darkMode = dark;
+            StateHasChanged();
+        }
+    }
+
+    async Task ToggleTheme()
+    {
+        _darkMode = !_darkMode;
+        await Js.InvokeVoidAsync("localStorage.setItem", ThemeKey, _darkMode ? "dark" : "light");
+    }
 
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
