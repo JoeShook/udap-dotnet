@@ -20,6 +20,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Udap.Server.Configuration;
 using Udap.Server.Services;
+using Udap.Server.Validation;
 using Udap.UI.Pages;
 
 namespace Udap.UI.Services;
@@ -107,12 +108,16 @@ public class UdapUserIdTokenLoginService : IUdapUserIdTokenLoginService
                 return LoginPage(returnUrl);
             }
 
-            user = await _users.AutoProvisionAsync(identity.Issuer, identity.Subject, Array.Empty<Claim>(), ct);
+            user = await _users.AutoProvisionAsync(identity.Issuer, identity.Subject, NameClaimsOf(identity), ct);
         }
+
+        // A user provisioned before the token's name was kept has only a generated user name: show the name the
+        // identity service gives now.
+        var hasName = user.Claims.Any(c => c.Type == JwtClaimTypes.Name && !string.IsNullOrWhiteSpace(c.Value));
 
         var identityServerUser = new IdentityServerUser(user.SubjectId)
         {
-            DisplayName = user.Username,
+            DisplayName = hasName ? user.Username : DisplayNameOf(identity) ?? user.Username,
             IdentityProvider = identity.Issuer
         };
 
@@ -124,6 +129,40 @@ public class UdapUserIdTokenLoginService : IUdapUserIdTokenLoginService
         return context.IsNativeClient()
             ? UdapInteractionResult.NativeClientRedirect(returnUrl)
             : UdapInteractionResult.Redirect(returnUrl);
+    }
+
+    private static string? DisplayNameOf(PushedUserIdentity identity)
+    {
+        if (!string.IsNullOrWhiteSpace(identity.Name))
+        {
+            return identity.Name;
+        }
+
+        var name = string.Join(' ', new[] { identity.GivenName, identity.FamilyName }.Where(n => !string.IsNullOrWhiteSpace(n)));
+
+        return name.Length == 0 ? null : name;
+    }
+
+    private static List<Claim> NameClaimsOf(PushedUserIdentity identity)
+    {
+        var claims = new List<Claim>();
+
+        if (DisplayNameOf(identity) is { } name)
+        {
+            claims.Add(new Claim(JwtClaimTypes.Name, name));
+        }
+
+        if (!string.IsNullOrWhiteSpace(identity.GivenName))
+        {
+            claims.Add(new Claim(JwtClaimTypes.GivenName, identity.GivenName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(identity.FamilyName))
+        {
+            claims.Add(new Claim(JwtClaimTypes.FamilyName, identity.FamilyName));
+        }
+
+        return claims;
     }
 
     private static string? RequestUriOf(string returnUrl)

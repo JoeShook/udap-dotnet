@@ -90,4 +90,19 @@ public class PushedUserIdentity
     [JsonPropertyName("use_case")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UseCase { get; set; }
+
+    /// <summary>The token's <c>name</c>, when present: what to call the user on the pages this server shows them.</summary>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    /// <summary>The token's <c>given_name</c>, when present.</summary>
+    [JsonPropertyName("given_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GivenName { get; set; }
+
+    /// <summary>The token's <c>family_name</c>, when present.</summary>
+    [JsonPropertyName("family_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FamilyName { get; set; }
 }

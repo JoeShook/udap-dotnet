@@ -331,6 +331,23 @@ public class PushedAuthorizationRequestTests
     }
 
     [Fact]
+    public async Task Par_WithUserIdToken_KeepsTheNameTheTokenGivesTheUser()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var named = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, name: "Alice Newman"));
+        var unnamed = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.Equal("Alice Newman", (await ReadPushedUserIdentity(pipeline, named.RequestUri!))?.Name);
+        Assert.Null((await ReadPushedUserIdentity(pipeline, unnamed.RequestUri!))?.Name);
+    }
+
+    [Fact]
     public async Task Par_WithUserIdToken_IsNotVerified_UnlessEnabled()
     {
         // The default: the object is carried like any other extension, and nothing is stored as an identity.
@@ -780,7 +797,7 @@ public class PushedAuthorizationRequestTests
             };
         }
 
-        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null)
+        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null, string? name = null)
         {
             var key = new RsaSecurityKey(_rsa) { KeyId = keyId ?? KeyId };
             var now = issuedAt ?? DateTime.UtcNow;
@@ -789,7 +806,7 @@ public class PushedAuthorizationRequestTests
             {
                 Issuer = Issuer,
                 Audience = audience,
-                Subject = new ClaimsIdentity([new Claim("sub", subject)]),
+                Subject = new ClaimsIdentity(name == null ? [new Claim("sub", subject)] : [new Claim("sub", subject), new Claim("name", name)]),
                 IssuedAt = now,
                 NotBefore = now,
                 Expires = expires ?? now.AddMinutes(5),
