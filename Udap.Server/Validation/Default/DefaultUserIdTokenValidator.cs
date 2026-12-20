@@ -186,7 +186,10 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             Expires = new DateTimeOffset(token.ValidTo, TimeSpan.Zero).ToUnixTimeSeconds(),
             AuthenticationTime = token.TryGetPayloadValue<long>(JwtClaimTypes.AuthenticationTime, out var authTime) ? authTime : null,
             AuthenticationContextClass = token.TryGetPayloadValue<string>(JwtClaimTypes.AuthenticationContextClassReference, out var acr) ? acr : null,
-            UseCase = context.Extension.UseCase
+            UseCase = context.Extension.UseCase,
+            Name = token.TryGetPayloadValue<string>(JwtClaimTypes.Name, out var name) ? name : null,
+            GivenName = token.TryGetPayloadValue<string>(JwtClaimTypes.GivenName, out var givenName) ? givenName : null,
+            FamilyName = token.TryGetPayloadValue<string>(JwtClaimTypes.FamilyName, out var familyName) ? familyName : null
         });
     }
 
