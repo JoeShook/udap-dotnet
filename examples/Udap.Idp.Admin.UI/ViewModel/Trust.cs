@@ -7,7 +7,7 @@
 // */
 #endregion
 
-namespace Udap.Idp.Admin.ViewModel;
+namespace Udap.Idp.Admin.UI.ViewModel;
 
 /// <summary>
 /// A community the identity provider trusts, with its anchors and their intermediates, read-only.
@@ -19,7 +19,26 @@ public class TrustCommunity
     public bool Enabled { get; set; }
     public bool Default { get; set; }
     public List<TrustCertificate> Anchors { get; set; } = [];
-    public bool ShowDetails { get; set; }
+
+    public int IntermediateCount => Anchors.Sum(a => a.Intermediates.Count);
+
+    /// <summary>The anchors and intermediates, anchors first, each followed by its own intermediates.</summary>
+    public IEnumerable<(string Kind, TrustCertificate Certificate)> Certificates() =>
+        Anchors.SelectMany(a => a.Intermediates.Select(i => ("Intermediate", i)).Prepend(("Anchor", a)));
+
+    /// <summary>
+    /// One word for the row: Disabled, No anchors, Expired (an enabled certificate is past its end date),
+    /// Expiring (one ends within <see cref="TrustCertificate.ExpiringSoon"/>) or Healthy.
+    /// </summary>
+    public string Status(DateTime utcNow)
+    {
+        if (!Enabled) return "Disabled";
+        if (Anchors.Count == 0) return "No anchors";
+
+        var states = Certificates().Select(c => c.Certificate.Status(utcNow)).ToList();
+
+        return states.Contains("Expired") ? "Expired" : states.Contains("Expiring") ? "Expiring" : "Healthy";
+    }
 }
 
 /// <summary>
@@ -36,8 +55,15 @@ public class TrustCertificate
     /// <summary>Of an anchor: the intermediates issued under it.</summary>
     public List<TrustCertificate> Intermediates { get; set; } = [];
 
+    /// <summary>How long before its end date a certificate counts as expiring.</summary>
+    public static readonly TimeSpan ExpiringSoon = TimeSpan.FromDays(30);
+
     public string Status(DateTime utcNow) =>
-        !Enabled ? "disabled" : EndDate <= utcNow ? "expired" : BeginDate > utcNow ? "not yet valid" : "valid";
+        !Enabled ? "Disabled"
+        : EndDate <= utcNow ? "Expired"
+        : BeginDate > utcNow ? "Not yet valid"
+        : EndDate <= utcNow + ExpiringSoon ? "Expiring"
+        : "Valid";
 }
 
 /// <summary>
@@ -62,7 +88,6 @@ public class RegisteredClient
     public List<KeyValuePair<string, string>> Properties { get; set; } = [];
     public List<RegisteredClientCertificate> Certificates { get; set; } = [];
     public string? CertificateProblem { get; set; }
-    public bool ShowDetails { get; set; }
 }
 
 public class RegisteredClientCertificate

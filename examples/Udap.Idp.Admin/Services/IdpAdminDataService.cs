@@ -8,7 +8,8 @@
 #endregion
 
 using Microsoft.EntityFrameworkCore;
-using Udap.Idp.Admin.ViewModel;
+using Udap.Idp.Admin.UI;
+using Udap.Idp.Admin.UI.ViewModel;
 using Udap.Server.Storage;
 using Udap.Server.Storage.DbContexts;
 using Udap.UI.AspNetIdentity;
@@ -16,7 +17,7 @@ using Udap.UI.AspNetIdentity;
 namespace Udap.Idp.Admin.Services;
 
 /// <summary>
-/// What the pages read, called in process. Everything here is a read: this version of the tool changes
+/// What the pages read (<see cref="IIdpAdminData"/>), from the database and in process. Everything here is a read: this version of the tool changes
 /// nothing in the identity provider's database. Every call runs in its own service scope, so it gets fresh
 /// contexts: a Blazor Server circuit lives for as long as the browser tab, far too long to share one.
 /// </summary>
@@ -24,7 +25,7 @@ namespace Udap.Idp.Admin.Services;
 /// Queries select only the columns shown. The columns that hold secrets or tokens (password hashes, client
 /// secrets, grant payloads, session tickets, key material) are never selected.
 /// </remarks>
-public class IdpAdminDataService
+public class IdpAdminDataService : IIdpAdminData
 {
     /// <summary>The most rows read from a table that grows with use (sessions, grants).</summary>
     public const int MaxRows = 1000;
@@ -43,8 +44,9 @@ public class IdpAdminDataService
     private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
 
     /// <summary>
-    /// Row counts and where the data lives. A table that cannot be read (a database a migration behind,
-    /// say) leaves its count empty and its reason in <see cref="Overview.Problems"/>, not a failed page.
+    /// How much the identity provider holds, what in it needs a look, and where the data lives. A table that
+    /// cannot be read (a database a migration behind, say) leaves its numbers empty and its reason in
+    /// <see cref="Overview.Problems"/>, not a failed page.
     /// </summary>
     public Task<Overview> GetOverview(CancellationToken token = default) =>
         Run(async services =>
@@ -54,19 +56,26 @@ public class IdpAdminDataService
             var identity = services.GetRequiredService<UdapIdentityDbContext>();
             var problems = new List<string>();
             var now = UtcNow;
+            var nowOffset = _timeProvider.GetUtcNow();
 
-            async Task<int?> Count<T>(string table, IQueryable<T> rows)
+            async Task<TValue?> Read<TValue>(string table, Func<Task<TValue>> read) where TValue : struct
             {
                 try
                 {
-                    return await rows.CountAsync(token);
+                    return await read();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    problems.Add($"{table}: {ex.GetBaseException().Message}");
+                    if (!problems.Any(p => p.StartsWith($"{table}: ", StringComparison.Ordinal)))
+                    {
+                        problems.Add($"{table}: {ex.GetBaseException().Message}");
+                    }
+
                     return null;
                 }
             }
+
+            Task<int?> Count<T>(string table, IQueryable<T> rows) => Read(table, () => rows.CountAsync(token));
 
             // The connection's host and database name only: never the connection string or its password.
             string host = string.Empty, database = string.Empty;
@@ -77,22 +86,64 @@ public class IdpAdminDataService
                 database = connection.Database;
             }
 
-            return new Overview
+            var overview = new Overview
             {
                 DatabaseProvider = udap.Database.ProviderName ?? "unknown",
                 DatabaseHost = host,
                 DatabaseName = database,
+                Server =
+                [
+                    new("Kappi Admin", BuildInfo.Version),
+                    new("Udap.Server library", BuildInfo.UdapVersion),
+                    new("Running since", $"{IdpAdminUI.Utc(BuildInfo.Started.UtcDateTime)} UTC"),
+                    new("Operating system", BuildInfo.OperatingSystem),
+                    new("Runtime", BuildInfo.Runtime),
+                    new("Cryptography", BuildInfo.Cryptography)
+                ],
                 Users = await Count("Users", identity.Users),
+                LockedOutUsers = await Count("Users", identity.Users.Where(u => u.LockoutEnd > nowOffset)),
+                Sessions = await Count("Sessions", operational.ServerSideSessions),
                 ActiveSessions = await Count("Sessions",
                     operational.ServerSideSessions.Where(s => s.Expires == null || s.Expires > now)),
                 Grants = await Count("Grants", operational.PersistedGrants),
                 Clients = await Count("Clients", udap.Clients),
-                Communities = await Count("Communities", udap.Communities),
-                Anchors = await Count("Anchors", udap.Anchors),
-                Intermediates = await Count("Intermediates", udap.IntermediateCertificates),
+                DisabledClients = await Count("Clients", udap.Clients.Where(c => !c.Enabled)),
                 SigningKeys = await Count("Signing keys", operational.Keys),
-                Problems = problems
+                NewestSigningKey = await Read("Signing keys",
+                    async () => await operational.Keys.MaxAsync(k => (DateTime?)k.Created, token) ?? default)
             };
+
+            if (overview.NewestSigningKey == default(DateTime))
+            {
+                overview.NewestSigningKey = null;
+            }
+
+            // The communities are few, so their state comes from the same read and the same rules as the
+            // Communities page: the two cannot disagree.
+            try
+            {
+                var communities = await ReadCommunities(udap, token);
+                var certificates = communities
+                    .Where(c => c.Enabled)
+                    .SelectMany(c => c.Certificates())
+                    .Select(c => c.Certificate.Status(now))
+                    .ToList();
+
+                overview.Communities = communities.Count;
+                overview.Anchors = communities.Sum(c => c.Anchors.Count);
+                overview.Intermediates = communities.Sum(c => c.IntermediateCount);
+                overview.ExpiredCertificates = certificates.Count(s => s == "Expired");
+                overview.ExpiringCertificates = certificates.Count(s => s == "Expiring");
+                overview.CommunitiesWithoutAnchors = communities.Count(c => c.Enabled && c.Anchors.Count == 0);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                problems.Add($"Communities: {ex.GetBaseException().Message}");
+            }
+
+            overview.Problems = problems;
+
+            return overview;
         });
 
     /// <summary>
@@ -258,57 +309,57 @@ public class IdpAdminDataService
     /// not read, only what was stored about them.
     /// </summary>
     public Task<List<TrustCommunity>> GetCommunities(CancellationToken token = default) =>
-        Run(async services =>
+        Run(services => ReadCommunities(services.GetRequiredService<UdapDbContext>(), token));
+
+    private static async Task<List<TrustCommunity>> ReadCommunities(UdapDbContext db, CancellationToken token)
+    {
+        var communities = await db.Communities
+            .AsNoTracking()
+            .OrderBy(c => c.Name)
+            .Select(c => new TrustCommunity { Id = c.Id, Name = c.Name, Enabled = c.Enabled, Default = c.Default })
+            .ToListAsync(token);
+
+        var anchors = await db.Anchors
+            .AsNoTracking()
+            .OrderBy(a => a.Name)
+            .Select(a => new { a.Id, a.CommunityId, a.Name, a.Thumbprint, a.BeginDate, a.EndDate, a.Enabled })
+            .ToListAsync(token);
+
+        var intermediates = await db.IntermediateCertificates
+            .AsNoTracking()
+            .OrderBy(i => i.Name)
+            .Select(i => new { i.AnchorId, i.Name, i.Thumbprint, i.BeginDate, i.EndDate, i.Enabled })
+            .ToListAsync(token);
+
+        var intermediatesByAnchor = intermediates.ToLookup(i => i.AnchorId);
+        var anchorsByCommunity = anchors.ToLookup(a => a.CommunityId);
+
+        foreach (var community in communities)
         {
-            var db = services.GetRequiredService<UdapDbContext>();
+            community.Anchors = anchorsByCommunity[community.Id]
+                .Select(a => new TrustCertificate
+                {
+                    Name = a.Name,
+                    Thumbprint = a.Thumbprint,
+                    BeginDate = a.BeginDate,
+                    EndDate = a.EndDate,
+                    Enabled = a.Enabled,
+                    Intermediates = intermediatesByAnchor[a.Id]
+                        .Select(i => new TrustCertificate
+                        {
+                            Name = i.Name,
+                            Thumbprint = i.Thumbprint,
+                            BeginDate = i.BeginDate,
+                            EndDate = i.EndDate,
+                            Enabled = i.Enabled
+                        })
+                        .ToList()
+                })
+                .ToList();
+        }
 
-            var communities = await db.Communities
-                .AsNoTracking()
-                .OrderBy(c => c.Name)
-                .Select(c => new TrustCommunity { Id = c.Id, Name = c.Name, Enabled = c.Enabled, Default = c.Default })
-                .ToListAsync(token);
-
-            var anchors = await db.Anchors
-                .AsNoTracking()
-                .OrderBy(a => a.Name)
-                .Select(a => new { a.Id, a.CommunityId, a.Name, a.Thumbprint, a.BeginDate, a.EndDate, a.Enabled })
-                .ToListAsync(token);
-
-            var intermediates = await db.IntermediateCertificates
-                .AsNoTracking()
-                .OrderBy(i => i.Name)
-                .Select(i => new { i.AnchorId, i.Name, i.Thumbprint, i.BeginDate, i.EndDate, i.Enabled })
-                .ToListAsync(token);
-
-            var intermediatesByAnchor = intermediates.ToLookup(i => i.AnchorId);
-            var anchorsByCommunity = anchors.ToLookup(a => a.CommunityId);
-
-            foreach (var community in communities)
-            {
-                community.Anchors = anchorsByCommunity[community.Id]
-                    .Select(a => new TrustCertificate
-                    {
-                        Name = a.Name,
-                        Thumbprint = a.Thumbprint,
-                        BeginDate = a.BeginDate,
-                        EndDate = a.EndDate,
-                        Enabled = a.Enabled,
-                        Intermediates = intermediatesByAnchor[a.Id]
-                            .Select(i => new TrustCertificate
-                            {
-                                Name = i.Name,
-                                Thumbprint = i.Thumbprint,
-                                BeginDate = i.BeginDate,
-                                EndDate = i.EndDate,
-                                Enabled = i.Enabled
-                            })
-                            .ToList()
-                    })
-                    .ToList();
-            }
-
-            return communities;
-        });
+        return communities;
+    }
 
     /// <summary>
     /// The clients registered with the identity provider (authorization servers that send their users here,

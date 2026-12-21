@@ -7,7 +7,7 @@
 // */
 #endregion
 
-namespace Udap.Idp.Admin.ViewModel;
+namespace Udap.Idp.Admin.UI.ViewModel;
 
 /// <summary>
 /// A user of the identity provider, read-only. The password hash, security stamp and tokens are never read.
@@ -33,12 +33,6 @@ public class IdpUser
     public int AccessFailedCount { get; set; }
 
     public bool IsLockedOut(DateTimeOffset now) => LockoutEnd > now;
-
-    /// <summary>Loaded when the row is opened.</summary>
-    public IdpUserDetail? Detail { get; set; }
-
-    public string? DetailProblem { get; set; }
-    public bool ShowDetails { get; set; }
 }
 
 public class IdpUserDetail

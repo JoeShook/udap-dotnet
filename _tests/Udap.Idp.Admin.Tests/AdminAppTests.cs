@@ -94,7 +94,8 @@ public class AdminAppTests : IDisposable
     [InlineData("/Clients")]
     [InlineData("/Communities")]
     [InlineData("/SigningKeys")]
-    [InlineData("/css/admin.css")]
+    [InlineData("/_content/Udap.Idp.Admin.UI/css/look.css")]
+    [InlineData("/_content/Udap.Idp.Admin.UI/fonts/ibm-plex-sans-latin-400.woff2")]
     [InlineData("/favicon.ico")]
     [InlineData("/_blazor")]
     [InlineData("/no-such-page")]
@@ -144,7 +145,8 @@ public class AdminAppTests : IDisposable
         client.DefaultRequestHeaders.Add(IapDefaults.HeaderName, Sign("stranger@example.com"));
 
         (await client.GetAsync("/Users")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await client.GetAsync("/css/admin.css")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.GetAsync("/_content/Udap.Idp.Admin.UI/css/look.css")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.GetAsync("/favicon.ico")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -160,9 +162,9 @@ public class AdminAppTests : IDisposable
         var html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("alice@example.com");
         html.ShouldContain("Admin@Example.com");
-        html.ShouldNotContain("No sign-in (local)");
+        html.ShouldNotContain("No sign-in");
 
-        (await client.GetAsync("/css/admin.css")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync("/favicon.ico")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     /// <summary>
@@ -183,9 +185,9 @@ public class AdminAppTests : IDisposable
 
         var response = await client.GetAsync(path);
 
-        // The Blazor router answers an address it does not know with its own "nothing at this address" page.
+        // The Blazor router answers an address it does not know with its own "Nothing at this address" page.
         var html = await response.Content.ReadAsStringAsync();
-        html.ShouldContain("nothing at this address");
+        html.ShouldContain("Nothing at this address");
         html.ShouldNotContain("password", Case.Insensitive);
     }
 
@@ -202,12 +204,12 @@ public class AdminAppTests : IDisposable
     }
 
     [Theory]
-    [InlineData("/", "Active sessions")]
-    [InlineData("/Users", "Alice Newman", "external provider", "locked out until 2026-12-20 12:04 UTC")]
-    [InlineData("/Sessions", "A3F1E0D9C8B7A695", "Bob Smith")]
-    [InlineData("/Grants", "user_consent", "refresh_token", "consumed")]
-    [InlineData("/Clients", "Example Auth Server", "udap://Provider1")]
-    [InlineData("/Communities", "udap://Provider1", "CN=Example Issuing CA, O=Example", "expired")]
+    [InlineData("/", "One thing needs a look", "1 enabled community has no anchor", "1 user is locked out", "1 active, 1 ended", "InMemory")]
+    [InlineData("/Users", "Alice Newman", "Signs in with another provider", "Locked out", "2026-12-20 12:04 UTC")]
+    [InlineData("/Sessions", "A3F1E0D9C8B7A695", "Bob Smith", "Ended")]
+    [InlineData("/Grants", "Consent", "Refresh token", "Consumed", "c7d1f0e2a9b84c53")]
+    [InlineData("/Clients", "Example Auth Server", "udap://Provider1", "ECDSA P-384", "Disabled")]
+    [InlineData("/Communities", "udap://Provider1", "CN=Example Issuing CA, O=Example", "Expired", "No anchors")]
     [InlineData("/SigningKeys", "6E1A2B3C4D5E6F708192A3B4C5D6E7F8", "RS256")]
     public async Task EveryPage_RendersItsData(string path, params string[] expected)
     {
@@ -218,8 +220,17 @@ public class AdminAppTests : IDisposable
 
         var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         response.StatusCode.ShouldBe(HttpStatusCode.OK, html);
-        html.ShouldContain("No sign-in (local)");
-        html.ShouldNotContain("could not be read");
+        html.ShouldContain("No sign-in");
+        html.ShouldContain("Kappi Admin");
+        html.ShouldNotContain("could not be read", Case.Insensitive);
+
+        // Nothing is fetched from another site: fonts, styles and scripts are all served from here.
+        html.ShouldNotContain("src=\"http");
+        html.ShouldNotContain("href=\"http");
+        html.ShouldNotContain("url(http");
+        html.ShouldNotContain("MudBlazor");
+        html.ShouldContain("_content/Udap.Idp.Admin.UI/css/look.css");
+        html.ShouldContain("_content/Udap.Idp.Admin.UI/js/theme-preload.js");
 
         foreach (var text in expected)
         {
@@ -231,6 +242,29 @@ public class AdminAppTests : IDisposable
         html.ShouldNotContain("placeholder, never shown");
         html.ShouldNotContain("session-key-");
         html.ShouldNotContain("grant-key-");
+    }
+
+    /// <summary>
+    /// The look and the fonts come from the UI library, and the page asks for them where a host serves a
+    /// library's files.
+    /// </summary>
+    [Theory]
+    [InlineData("/_content/Udap.Idp.Admin.UI/css/look.css", "--sg-accent")]
+    [InlineData("/_content/Udap.Idp.Admin.UI/js/theme-preload.js", "kappi-admin-theme")]
+    [InlineData("/_content/Udap.Idp.Admin.UI/fonts/LICENSE.txt", "SIL OPEN FONT LICENSE")]
+    [InlineData("/_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css", "")]
+    [InlineData("/_content/Microsoft.FluentUI.AspNetCore.Components/js/loading-theme.js", "")]
+    [InlineData("/Udap.Idp.Admin.styles.css", "Microsoft.FluentUI.AspNetCore.Components")]
+    [InlineData("/_framework/blazor.server.js", "")]
+    public async Task TheLibrarysFiles_AreServed(string path, string expected)
+    {
+        await using var app = await Start("Development", NoIap);
+        using var client = Client(app);
+
+        var response = await client.GetAsync(path);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldContain(expected, Case.Insensitive);
     }
 
     private static WebApplicationBuilder Builder(string environment, Dictionary<string, string?> settings)

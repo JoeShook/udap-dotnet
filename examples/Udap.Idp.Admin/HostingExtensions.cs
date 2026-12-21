@@ -10,10 +10,10 @@
 using Duende.IdentityServer.EntityFramework.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using MudBlazor.Services;
 using Serilog;
 using Udap.Idp.Admin.Security;
 using Udap.Idp.Admin.Services;
+using Udap.Idp.Admin.UI;
 using Udap.Server.Storage.DbContexts;
 using Udap.UI.AspNetIdentity;
 
@@ -54,19 +54,23 @@ public static class HostingExtensions
         builder.AddAdminAccess();
 
         builder.Services.AddProblemDetails();
-        // Only this app's own pages. Udap.UI.AspNetIdentity, referenced for the users' context, brings
-        // Udap.UI along, and with it the identity provider's sign-in pages: they must not be served here.
-        var ownPages = typeof(HostingExtensions).Assembly.GetName().Name;
+        // Only this app's own pages and its UI library's. Udap.UI.AspNetIdentity, referenced for the users'
+        // context, brings Udap.UI along, and with it the identity provider's sign-in pages: they must not
+        // be served here.
+        string?[] ownParts = [typeof(HostingExtensions).Assembly.GetName().Name, typeof(Routes).Assembly.GetName().Name];
         builder.Services.AddRazorPages().ConfigureApplicationPartManager(manager =>
         {
-            foreach (var part in manager.ApplicationParts.Where(part => part.Name != ownPages).ToList())
+            foreach (var part in manager.ApplicationParts.Where(part => !ownParts.Contains(part.Name)).ToList())
             {
                 manager.ApplicationParts.Remove(part);
             }
         });
         builder.Services.AddServerSideBlazor();
         builder.Services.AddCascadingAuthenticationState();
-        builder.Services.AddMudServices();
+
+        // The pages are Udap.Idp.Admin.UI's. This host gives them the signed-in name and, below, the data.
+        builder.Services.AddIdpAdminUI();
+        builder.Services.AddScoped<ICurrentAdmin, CurrentAdmin>();
 
         builder.Services.AddIdpAdminData(configureDatabase);
 
@@ -89,6 +93,7 @@ public static class HostingExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IdpAdminDataService>();
+        services.AddSingleton<IIdpAdminData>(provider => provider.GetRequiredService<IdpAdminDataService>());
 
         return services;
     }

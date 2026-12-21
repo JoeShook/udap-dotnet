@@ -41,19 +41,51 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
     public async Task DisposeAsync() => await _provider.DisposeAsync();
 
     [Fact]
-    public async Task Overview_CountsEveryTable_AndOnlyActiveSessions()
+    public async Task Overview_CountsEveryTable_AndWhatNeedsALook()
     {
         var overview = await _service.GetOverview();
 
         overview.Users.ShouldBe(3);
+        overview.LockedOutUsers.ShouldBe(1);
+        overview.Sessions.ShouldBe(2);
         overview.ActiveSessions.ShouldBe(1);
         overview.Grants.ShouldBe(3);
         overview.Clients.ShouldBe(2);
+        overview.DisabledClients.ShouldBe(1);
         overview.Communities.ShouldBe(3);
         overview.Anchors.ShouldBe(2);
         overview.Intermediates.ShouldBe(1);
         overview.SigningKeys.ShouldBe(2);
+        overview.NewestSigningKey.ShouldBe(TestData.Now.AddDays(-20));
         overview.Problems.ShouldBeEmpty();
+
+        // The expired anchor belongs to a disabled community, so it is nobody's problem.
+        overview.ExpiredCertificates.ShouldBe(0);
+        overview.ExpiringCertificates.ShouldBe(0);
+        overview.CommunitiesWithoutAnchors.ShouldBe(1);
+
+        overview.Server.Select(s => s.Key).ShouldContain("Runtime");
+    }
+
+    [Fact]
+    public async Task Overview_CountsEnabledCertificatesThatExpiredOrSoonWill()
+    {
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UdapDbContext>();
+            var community = await db.Communities.SingleAsync(c => c.Name == "udap://Provider1");
+            var anchor = await db.Anchors.SingleAsync(a => a.CommunityId == community.Id);
+            anchor.EndDate = TestData.Now.AddDays(10);
+            var intermediate = await db.IntermediateCertificates.SingleAsync(i => i.AnchorId == anchor.Id);
+            intermediate.EndDate = TestData.Now.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var overview = await _service.GetOverview();
+
+        overview.ExpiredCertificates.ShouldBe(1);
+        overview.ExpiringCertificates.ShouldBe(1);
+        (await _service.GetCommunities()).Single(c => c.Name == "udap://Provider1").Status(TestData.Now).ShouldBe("Expired");
     }
 
     [Fact]
@@ -70,7 +102,6 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
         alice.HasPassword.ShouldBeTrue();
         alice.ExternalLogins.ShouldBe(0);
         alice.IsLockedOut(TestData.Now).ShouldBeFalse();
-        alice.Detail.ShouldBeNull();
 
         var bob = users.Single(u => u.Id == TestData.BobId);
         bob.Name.ShouldBe("Bob Smith");
@@ -128,7 +159,7 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
 
         grants.Total.ShouldBe(3);
         grants.Items.Select(g => g.Type).ShouldBe(["authorization_code", "user_consent", "refresh_token"]);
-        grants.Items.Select(g => g.Status(TestData.Now)).ShouldBe(["consumed", "active", "expired"]);
+        grants.Items.Select(g => g.Status(TestData.Now)).ShouldBe(["Consumed", "Active", "Expired"]);
         grants.Items[0].ClientId.ShouldBe("c7d1f0e2a9b84c53");
         grants.Items[0].SubjectId.ShouldBe(TestData.AliceId);
     }
@@ -178,6 +209,7 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
         communities.Select(c => c.Name).ShouldBe(["udap://Empty", "udap://Provider1", "udap://Retired"]);
 
         communities[0].Anchors.ShouldBeEmpty();
+        communities[0].Status(TestData.Now).ShouldBe("No anchors");
 
         var provider1 = communities[1];
         provider1.Enabled.ShouldBeTrue();
@@ -185,14 +217,16 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
         var anchor = provider1.Anchors.ShouldHaveSingleItem();
         anchor.Name.ShouldBe("CN=Example Root CA, O=Example");
         anchor.Thumbprint.ShouldBe("A1B2C3D4E5F60718293A4B5C6D7E8F9001122334");
-        anchor.Status(TestData.Now).ShouldBe("valid");
+        anchor.Status(TestData.Now).ShouldBe("Valid");
+        provider1.Status(TestData.Now).ShouldBe("Healthy");
         var intermediate = anchor.Intermediates.ShouldHaveSingleItem();
         intermediate.Name.ShouldBe("CN=Example Issuing CA, O=Example");
-        intermediate.Status(TestData.Now).ShouldBe("valid");
+        intermediate.Status(TestData.Now).ShouldBe("Valid");
 
         var retired = communities[2];
         retired.Enabled.ShouldBeFalse();
-        retired.Anchors.ShouldHaveSingleItem().Status(TestData.Now).ShouldBe("expired");
+        retired.Anchors.ShouldHaveSingleItem().Status(TestData.Now).ShouldBe("Expired");
+        retired.Status(TestData.Now).ShouldBe("Disabled");
     }
 
     [Fact]

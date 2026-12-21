@@ -7,7 +7,7 @@
 // */
 #endregion
 
-namespace Udap.Idp.Admin.ViewModel;
+namespace Udap.Idp.Admin.UI.ViewModel;
 
 /// <summary>
 /// A server-side sign-in session, read-only. The session's ticket (its claims and cookie data) is not read.
@@ -41,7 +41,7 @@ public class Grant
     public DateTime? Consumed { get; set; }
 
     public string Status(DateTime utcNow) =>
-        Consumed != null ? "consumed" : Expires <= utcNow ? "expired" : "active";
+        Consumed != null ? "Consumed" : Expires <= utcNow ? "Expired" : "Active";
 }
 
 /// <summary>
