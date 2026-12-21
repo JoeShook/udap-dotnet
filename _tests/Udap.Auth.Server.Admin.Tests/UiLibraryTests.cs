@@ -112,7 +112,7 @@ public class UiLibraryTests
     {
         var clients = await Render<UiPages.Clients>();
         clients.ShouldContain("Clinic Portal");
-        clients.ShouldContain("never used");
+        clients.ShouldContain("no use on record");
         clients.ShouldContain("user/Patient.read");
         clients.ShouldContain("1 client");
 

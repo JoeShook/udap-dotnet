@@ -86,7 +86,7 @@ public class UiLibraryTests
 
         var clients = await Render<UiPages.Clients>();
         clients.ShouldContain("Clinic Auth Server");
-        clients.ShouldContain("never used");
+        clients.ShouldContain("no use on record");
 
         var communities = await Render<UiPages.Communities>();
         communities.ShouldContain("udap://Clinics");

@@ -6,6 +6,7 @@
  See LICENSE in the project root for license information.
 */
 
+using Duende.IdentityServer.EntityFramework.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -54,6 +55,8 @@ public static class HostingExtensions
         {
             options.UdapDbContext = configureDatabase;
         });
+        // Only read, for when a client last had a token grant stored.
+        services.AddOperationalDbContext<NpgsqlPersistedGrantDbContext>(options => options.ConfigureDbContext = configureDatabase);
 
         services.AddScoped<ICommunityService, CommunityService>();
         services.AddScoped<IAnchorService, AnchorService>();
