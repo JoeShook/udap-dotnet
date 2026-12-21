@@ -56,6 +56,26 @@ public class UserIdTokenIssuerStoreTests : IClassFixture<TestDatabaseProvider<Ud
     }
 
     [Fact]
+    public async Task FindsAnEnabledIssuer_WithItsAuthenticationContextClasses()
+    {
+        await using (var context = new UdapDbContext(Options))
+        {
+            context.UserIdTokenIssuers.Add(new UserIdTokenIssuer
+            {
+                Issuer = "https://assured.example",
+                Enabled = true,
+                AuthenticationContextClasses = "urn:example:two  urn:example:three\r\nurn:example:two"
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await Add("https://any.example");
+
+        Assert.Equal(["urn:example:two", "urn:example:three"], (await Find("https://assured.example"))!.GetAuthenticationContextClasses());
+        Assert.Empty((await Find("https://any.example"))!.GetAuthenticationContextClasses());
+    }
+
+    [Fact]
     public async Task DoesNotFind_ADisabledIssuer()
     {
         await Add("https://disabled.example", enabled: false);

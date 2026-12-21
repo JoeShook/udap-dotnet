@@ -149,7 +149,8 @@ services to trust:
       "Issuer": "https://idp.example.com",
       "Name": "Example identity service",
       "JwksUri": null,
-      "Audiences": [ "the-apps-client-id-at-that-identity-service" ]
+      "Audiences": [ "the-apps-client-id-at-that-identity-service" ],
+      "AuthenticationContextClasses": [ "an-acr-value-the-token-must-carry" ]
     }
   ]
 }
@@ -159,9 +160,10 @@ or in code with `services.AddUdapUserIdTokenValidation(options => ...)`.
 
 With the database stores (`AddUdapConfigurationStore`), trusted issuers can also be kept in the
 `UdapUserIdTokenIssuers` table (`IUserIdTokenIssuerStore`): issuer, name, JWKS URI, audiences separated by
-spaces, and an enabled flag. An issuer is trusted when it is in `TrustedIssuers` or enabled in the table; configuration is
+spaces, accepted `acr` values separated by spaces, and an enabled flag. An issuer is trusted when it is in `TrustedIssuers` or enabled in the table; configuration is
 looked at first. A change to the table takes effect on the next request. The table is added by the
-`UdapDb_UserIdTokenIssuers` migration; the example admin tool edits it under "Trusted identity services".
+`UdapDb_UserIdTokenIssuers` migration and its `acr` column by `UdapDb_UserIdTokenIssuerAcr`; the example admin tool
+edits it under "Trusted identity services".
 
 The token's issuer must be listed. Its signature is checked against the keys at the entry's `JwksUri`, or, when
 that is not set, the keys named by the issuer's OpenID Connect discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
@@ -176,6 +178,13 @@ the assertion that carries the token. A client in a trusted community that obtai
 app could therefore present it while the token is still fresh; `MaxTokenAge` bounds that. Listing `Audiences`
 closes it for the apps whose client ids are known. The paper does not yet say how a data holder ties the token
 to the presenting app.
+
+`AuthenticationContextClasses` is a required assurance level for one identity service. It is normally empty, and
+then a token is accepted whatever its `acr`, or with none. When it lists values, a token from that issuer is
+accepted only if its `acr` is one of them; a token with another `acr`, or with none, fails the PAR request with
+`invalid_request` ("id_token acr is not accepted"). The values are compared character for character and mean
+whatever the identity service defines, for example the levels at which it has proofed the user's identity. The
+accepted token's `acr` is kept in the verified identity either way.
 
 The verified identity (`iss`, `sub`, the presenting `client_id`, expiry) is stored with the pushed parameters as
 `udap_pushed_user_identity`. A client cannot supply that entry itself. `UserIdTokenOptions.Enabled` is off by

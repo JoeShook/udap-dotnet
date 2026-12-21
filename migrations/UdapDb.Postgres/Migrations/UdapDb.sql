@@ -149,3 +149,11 @@ VALUES ('20261218050847_UdapDb_UserIdTokenIssuers', '10.0.16');
 
 COMMIT;
 
+START TRANSACTION;
+ALTER TABLE udap.udap_user_id_token_issuers ADD authentication_context_classes character varying(4000);
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261221214430_UdapDb_UserIdTokenIssuerAcr', '10.0.16');
+
+COMMIT;
+

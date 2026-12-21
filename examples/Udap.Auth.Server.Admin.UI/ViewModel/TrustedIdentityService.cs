@@ -28,6 +28,12 @@ namespace Udap.Auth.Server.Admin.UI.ViewModel
         /// <summary>Accepted <c>aud</c> values, separated by spaces or new lines. Empty accepts any audience.</summary>
         public string? Audiences { get; set; }
 
+        /// <summary>
+        /// Accepted <c>acr</c> values, separated by spaces or new lines. Empty accepts a token at any assurance
+        /// level, including one that names none.
+        /// </summary>
+        public string? AuthenticationContextClasses { get; set; }
+
         public bool Enabled { get; set; } = true;
 
         public TrustedIdentityService Copy() => (TrustedIdentityService)MemberwiseClone();
@@ -85,7 +91,26 @@ namespace Udap.Auth.Server.Admin.UI.ViewModel
                 return "Audiences are longer than 4000 characters in total.";
             }
 
+            if (NormalizedAuthenticationContextClasses()?.Length > 4000)
+            {
+                return "Required assurance levels are longer than 4000 characters in total.";
+            }
+
             return null;
+        }
+
+        /// <summary>
+        /// The acr values separated by single spaces, or null when there are none. Only white space separates
+        /// them: the server compares each to the token's <c>acr</c> character for character.
+        /// </summary>
+        public string? NormalizedAuthenticationContextClasses()
+        {
+            var values = (AuthenticationContextClasses ?? string.Empty)
+                .Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            return values.Count == 0 ? null : string.Join(' ', values);
         }
 
         /// <summary>The audiences separated by single spaces, or null when there are none.</summary>

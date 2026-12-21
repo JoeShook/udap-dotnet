@@ -903,6 +903,11 @@ namespace UdapDb.Postgres.Migrations.UdapDb
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("audiences");
 
+                    b.Property<string>("AuthenticationContextClasses")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("authentication_context_classes");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");

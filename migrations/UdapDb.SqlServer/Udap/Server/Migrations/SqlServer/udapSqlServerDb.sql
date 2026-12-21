@@ -149,3 +149,12 @@ VALUES (N'20261218050905_UdapDb_UserIdTokenIssuers', N'10.0.16');
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+ALTER TABLE [UdapUserIdTokenIssuers] ADD [AuthenticationContextClasses] nvarchar(4000) NULL;
+
+INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261221214515_UdapDb_UserIdTokenIssuerAcr', N'10.0.16');
+
+COMMIT;
+GO
+

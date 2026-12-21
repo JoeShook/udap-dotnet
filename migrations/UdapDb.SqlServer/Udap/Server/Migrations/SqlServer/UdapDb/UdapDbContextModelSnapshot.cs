@@ -726,6 +726,10 @@ namespace Udap.Server.Migrations.SqlServer.UdapDb
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<string>("AuthenticationContextClasses")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("bit");
 

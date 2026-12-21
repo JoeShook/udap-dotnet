@@ -53,6 +53,8 @@
                         <dd class="mono">@service.Issuer</dd>
                         <dt>Only audiences</dt>
                         <dd>@(string.IsNullOrWhiteSpace(service.Audiences) ? "any app" : service.Audiences)</dd>
+                        <dt>Required assurance</dt>
+                        <dd data-testid="trusted-idp-required-acr">@(string.IsNullOrWhiteSpace(service.AuthenticationContextClasses) ? "any" : service.AuthenticationContextClasses)</dd>
                         <dt>Signing keys</dt>
                         <dd data-testid="trusted-idp-keys">
                             @if (keys == null)
@@ -130,6 +132,10 @@
                 <div>
                     <FluentTextArea @bind-Value="_edit.Audiences" Label="Only these audiences (optional)" Rows="2" Immediate="true" data-testid="trusted-idp-audiences" />
                     <p class="sg-help">Normally empty. To accept this service's tokens only when they were issued to particular apps, list the client IDs the service gave those apps, separated by spaces or new lines.</p>
+                </div>
+                <div>
+                    <FluentTextArea @bind-Value="_edit.AuthenticationContextClasses" Label="Required assurance levels (optional)" Rows="2" Immediate="true" data-testid="trusted-idp-acr" />
+                    <p class="sg-help">Normally empty. To accept this service's tokens only at certain assurance levels, list the acr values it must carry, separated by spaces or new lines.</p>
                 </div>
                 <div>
                     <FluentSwitch @bind-Value="_edit.Enabled" Label="Enabled" data-testid="trusted-idp-enabled">
