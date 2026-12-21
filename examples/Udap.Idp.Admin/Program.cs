@@ -20,6 +20,9 @@ try
 {
     var builder = WebApplication.CreateBuilder(args);
 
+    // Mount Cloud Secrets: the connection string and the AdminAccess settings.
+    builder.Configuration.AddJsonFile("/secret/udap_idp_admin_appsettings", true, false);
+
     var app = builder
         .AddIdpAdmin()
         .Build()
