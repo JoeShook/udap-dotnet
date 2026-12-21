@@ -168,6 +168,15 @@ public class UdapDynamicClientRegistrationProcessor : IUdapDynamicClientRegistra
                     }
                 }
             }
+
+            // Already validated like redirect URIs. Stored as sent: IdentityServer compares them exactly.
+            if (document.PostLogoutRedirectUris != null)
+            {
+                foreach (var postLogoutRedirectUri in document.PostLogoutRedirectUris)
+                {
+                    client.PostLogoutRedirectUris.Add(postLogoutRedirectUri);
+                }
+            }
         }
 
         // Scopes (already validated and expanded by the validator, stored in document.Scope)

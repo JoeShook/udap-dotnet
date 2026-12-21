@@ -78,6 +78,8 @@ public static class UdapConstants
         public const string ClientName = "client_name";
         public const string ClientUri = "client_uri";
         public const string RedirectUris = "redirect_uris";
+        /// <summary>OpenID Connect RP-Initiated Logout 1.0, section 3.1.</summary>
+        public const string PostLogoutRedirectUris = "post_logout_redirect_uris";
         public const string LogoUri = "logo_uri";
         public const string Contacts = "contacts";
         public const string GrantTypes = "grant_types";
