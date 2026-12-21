@@ -42,6 +42,7 @@ public class UdapClientRegistrationStoreTests : StorageFixture<UdapClientRegistr
             ClientId = "test_client",
             ClientName = "Test Client",
             RedirectUris = ["http://localhost"],
+            PostLogoutRedirectUris = ["http://localhost/signed-out"],
             AllowedGrantTypes = new List<string>
             {
                 GrantType.AuthorizationCode
@@ -72,8 +73,14 @@ public class UdapClientRegistrationStoreTests : StorageFixture<UdapClientRegistr
         //
         var before = DateTime.UtcNow;
         testClient.RedirectUris = ["http://localhost2"];
+        testClient.PostLogoutRedirectUris = ["http://localhost2/signed-out"];
         result = await store.UpsertClient(testClient);
         Assert.True(result);
+        Assert.Equal("http://localhost2/signed-out", await context.Clients
+            .Where(c => c.ClientId == testClient.ClientId)
+            .SelectMany(c => c.PostLogoutRedirectUris)
+            .Select(u => u.PostLogoutRedirectUri)
+            .SingleAsync());
         var updated = await context.Clients.Where(c => c.ClientId == testClient.ClientId).Select(c => c.Updated).SingleAsync();
         Assert.NotNull(updated);
         Assert.InRange(updated.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));

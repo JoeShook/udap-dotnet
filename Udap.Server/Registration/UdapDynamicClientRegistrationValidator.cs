@@ -526,6 +526,24 @@ public class UdapDynamicClientRegistrationValidator : IUdapDynamicClientRegistra
                     UdapDynamicClientRegistrationErrorDescriptions.RedirectUriRequiredForAuthCode));
             }
 
+            // Optional. Each is held to the same rules as a redirect URI.
+            if (document.PostLogoutRedirectUris != null)
+            {
+                foreach (var postLogoutRedirectUri in document.PostLogoutRedirectUris)
+                {
+                    var postLogoutRedirectUriError = ValidateRedirectUri(postLogoutRedirectUri);
+
+                    if (postLogoutRedirectUriError != null)
+                    {
+                        _logger.LogWarning("post_logout_redirect_uris: {Error}: {RedirectUri}", postLogoutRedirectUriError, postLogoutRedirectUri);
+
+                        return new UdapDynamicClientRegistrationValidationResult(
+                            UdapDynamicClientRegistrationErrors.InvalidClientMetadata,
+                            $"post_logout_redirect_uris: {postLogoutRedirectUriError}");
+                    }
+                }
+            }
+
             if (document.ResponseTypes != null && document.ResponseTypes.Count == 0)
             {
                 _logger.LogWarning($"{UdapDynamicClientRegistrationErrors.InvalidClientMetadata}::" +

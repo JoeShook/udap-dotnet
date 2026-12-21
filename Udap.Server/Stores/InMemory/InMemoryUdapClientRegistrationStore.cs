@@ -142,6 +142,7 @@ public class InMemoryUdapClientRegistrationStore : IUdapClientRegistrationStore
             client.ClientId = existingClient.ClientId;
             existingClient.AllowedScopes = client.AllowedScopes;
             existingClient.RedirectUris = client.RedirectUris;
+            existingClient.PostLogoutRedirectUris = client.PostLogoutRedirectUris;
             existingClient.AllowedGrantTypes = client.AllowedGrantTypes;
             existingClient.AllowOfflineAccess = client.AllowOfflineAccess;
             existingClient.RequirePkce = client.RequirePkce;

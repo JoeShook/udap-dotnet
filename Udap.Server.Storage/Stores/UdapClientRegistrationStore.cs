@@ -162,6 +162,7 @@ namespace Udap.Server.Storage.Stores
             var existingClient = await _dbContext.Clients
                 .Include(c => c.AllowedScopes)
                 .Include(c => c.RedirectUris)
+                .Include(c => c.PostLogoutRedirectUris)
                 .Include(c => c.AllowedGrantTypes)
                 .Include(c => c.ClientSecrets)
                 .Include(c => c.Properties)
@@ -179,6 +180,7 @@ namespace Udap.Server.Storage.Stores
                     .Select(s => new ClientScope(){ClientId = existingClient.Id, Scope = s})
                     .ToList();
                 existingClient.RedirectUris = client.ToEntity().RedirectUris;
+                existingClient.PostLogoutRedirectUris = client.ToEntity().PostLogoutRedirectUris;
                 existingClient.AllowedGrantTypes = client.ToEntity().AllowedGrantTypes;
                 existingClient.AllowOfflineAccess = client.AllowOfflineAccess;
                 existingClient.RequirePkce = client.RequirePkce;
