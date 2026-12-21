@@ -311,6 +311,7 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     margin: 0 0 0.75rem;
 }
 .page-tools fluent-search { flex: 0 1 22rem; min-width: 0; }
+.page-tools .page-sort { flex: 0 0 auto; min-width: 12rem; }
 .page-count {
     font-size: 0.85rem;
     color: var(--neutral-foreground-hint);

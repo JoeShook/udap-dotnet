@@ -13,7 +13,7 @@
 
 @if (!_loading && _error == null)
 {
-    var shown = _clients.Where(Matches).ToList();
+    var shown = ClientOrder.Sort(_clients.Where(Matches), _order);
 
     @if (_clients.FirstOrDefault()?.CertificateProblem is { } certificateProblem)
     {
@@ -24,6 +24,7 @@
 
     <div class="page-tools">
         <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Name, client ID, community or issuer" aria-label="Search clients" />
+        <FluentSelect TOption="string" Items="@ClientOrder.All" @bind-Value="_order" Class="page-sort" aria-label="Order the clients by" data-testid="client-order" />
         <span class="page-count">@(shown.Count == _clients.Count ? IdpAdminUI.Count(_clients.Count, "client", "clients") : $"{shown.Count} of {_clients.Count}")</span>
     </div>
 
@@ -37,7 +38,7 @@
                         <span class="sg-row-under mono">@client.ClientId</span>
                     </span>
                     <span class="sg-row-facts">
-                        @(client.Community ?? "No community")@(client.LastAccessed is { } used ? $", last used {IdpAdminUI.Utc(used)} UTC" : ", never used")
+                        @(client.Community ?? "No community"), @ClientOrder.Fact(client, _order, IdpAdminUI.Utc)
                     </span>
                     <span class="sg-row-tags"><StatusTag Status="@(client.Enabled ? "Enabled" : "Disabled")" /></span>
                 </summary>
@@ -118,6 +119,7 @@
     private List<RegisteredClient> _clients = [];
     private bool _loading = true;
     private string _search = string.Empty;
+    private string _order = ClientOrder.Name;
     private string? _error;
 
     protected override async Task OnInitializedAsync()

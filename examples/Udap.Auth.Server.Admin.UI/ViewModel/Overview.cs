@@ -29,6 +29,10 @@ namespace Udap.Auth.Server.Admin.UI.ViewModel
         /// <summary>When the client last registered again. Null when it registered once.</summary>
         public DateTime? Updated { get; set; }
 
+        /// <summary>
+        /// When the client was last seen in use: the newest token grant on record for it. Null when there is none,
+        /// which is also the case for a client whose tokens leave no grant behind (client credentials).
+        /// </summary>
         public DateTime? LastAccessed { get; set; }
         public string? Issuer { get; set; }
         public string? Community { get; set; }

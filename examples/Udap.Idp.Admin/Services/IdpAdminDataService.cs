@@ -415,6 +415,8 @@ public class IdpAdminDataService : IIdpAdminData
 
             var certificatesByClient = certificates.ToLookup(c => c.ClientId);
 
+            var lastGrants = await LastGrants(services.GetRequiredService<NpgsqlPersistedGrantDbContext>(), token);
+
             return clients.Select(client =>
             {
                 string? Property(string key) => client.Properties.FirstOrDefault(p => p.Key == key)?.Value;
@@ -428,7 +430,7 @@ public class IdpAdminDataService : IIdpAdminData
                     Enabled = client.Enabled,
                     Created = client.Created,
                     Updated = client.Updated,
-                    LastAccessed = client.LastAccessed,
+                    LastAccessed = LastUsed(client.LastAccessed, client.ClientId, lastGrants),
                     Issuer = Property(UdapServerConstants.ClientPropertyConstants.Issuer),
                     Community = communityId != null && communities.TryGetValue(communityId, out var name)
                         ? name
@@ -459,6 +461,29 @@ public class IdpAdminDataService : IIdpAdminData
                 };
             }).ToList();
         });
+
+    /// <summary>
+    /// When each client last had a token grant stored. IdentityServer never fills its own last-accessed column,
+    /// so this is the only trace of use. A database without the grants table gives none; the clients still list.
+    /// </summary>
+    private static async Task<Dictionary<string, DateTime>> LastGrants(NpgsqlPersistedGrantDbContext db, CancellationToken token)
+    {
+        try
+        {
+            return await db.PersistedGrants
+                .AsNoTracking()
+                .GroupBy(g => g.ClientId)
+                .Select(g => new { ClientId = g.Key, Last = g.Max(x => x.CreationTime) })
+                .ToDictionaryAsync(g => g.ClientId, g => g.Last, token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
+    private static DateTime? LastUsed(DateTime? lastAccessed, string clientId, Dictionary<string, DateTime> lastGrants) =>
+        lastGrants.TryGetValue(clientId, out var grant) && (lastAccessed == null || grant > lastAccessed) ? grant : lastAccessed;
 
     private sealed record RegisteredClientCertificateRow(
         string ClientId, string Subject, string Issuer, string Thumbprint, string KeyAlgorithm,

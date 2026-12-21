@@ -240,6 +240,7 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
         disabled.Enabled.ShouldBeFalse();
         disabled.Community.ShouldBeNull();
         disabled.Certificates.ShouldBeEmpty();
+        disabled.LastAccessed.ShouldBeNull();
 
         var client = clients[1];
         client.ClientId.ShouldBe("c7d1f0e2a9b84c53");
@@ -250,6 +251,8 @@ public class IdpAdminDataServiceTests : IAsyncLifetime
         client.Scopes.ShouldBe(["fhirUser", "openid", "udap"]);
         client.RedirectUris.ShouldBe(["https://auth.example.com/federation/udap-tiered/signin"]);
         client.Updated.ShouldBe(TestData.Now.AddDays(-3));
+        // Its own last-accessed date, which is newer than the newest of its three stored grants.
+        client.LastAccessed.ShouldBe(TestData.Now.AddHours(-2));
         client.CertificateProblem.ShouldBeNull();
         client.Certificates.Select(c => c.KeyAlgorithm).ShouldBe(["ECDSA P-384", "RSA 2048"]);
         client.Certificates[0].IsCurrent.ShouldBeTrue();
