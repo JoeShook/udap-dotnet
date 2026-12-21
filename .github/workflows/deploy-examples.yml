@@ -17,7 +17,9 @@
 # so the image, its .gcloudignore and the service's settings are exactly those of a manual deploy. The smoke job
 # checks the live service afterwards.
 #
-# auth-admin differs in two ways. It has no untracked files, so nothing is copied from the bucket. And it only
+# auth-admin differs in three ways. Its pages are a second project, examples/Udap.Auth.Server.Admin.UI, so its
+# build is given the examples folder instead of its own: examples/.gcloudignore uploads those two projects and
+# nothing else. It has no untracked files, so nothing is copied from the bucket. And it only
 # answers users signed in through Identity-Aware Proxy, which this workflow is not: instead of calling the app,
 # the deploy job checks that Cloud Run serves the new image (the app refuses to start on a missing connection
 # string or an open access configuration, which fails the deploy), and the smoke job checks that an anonymous
@@ -76,6 +78,7 @@ jobs:
       server: ${{ steps.server.outputs.server }}
       version: ${{ steps.server.outputs.version }}
       directory: ${{ steps.server.outputs.directory }}
+      build_source: ${{ steps.server.outputs.build_source }}
       service: ${{ steps.server.outputs.service }}
       smoke_url: ${{ steps.server.outputs.smoke_url }}
       deploy_files: ${{ steps.server.outputs.deploy_files }}
@@ -104,8 +107,10 @@ jobs:
         # nobody anonymously. deploy_files: whether the server has untracked files in the bucket.
         # db_secret: the settings secret whose ConnectionStrings:DefaultConnection names the database to migrate
         # before the deploy. Empty for a server whose database this workflow does not migrate. db_history_*: the
-        # table that lists the database's applied migrations.
+        # table that lists the database's applied migrations. build_source: the folder given to Cloud Build,
+        # relative to the server's directory.
         deploy_files=true
+        build_source=.
         db_secret=; db_history_table=; db_history_schema=
         case "$server" in
           auth-server)
@@ -121,6 +126,8 @@ jobs:
           auth-admin)
             directory=examples/Udap.Auth.Server.Admin; service=udap-auth-admin
             smoke_url=; deploy_files=false
+            # The image needs the sibling project with the pages: examples/.gcloudignore limits the upload.
+            build_source=..
             db_secret=udap_auth_appsettings; db_history_table=__migrations_history; db_history_schema=udap ;;
           *)
             echo "::error::'$server' is not a server this workflow deploys"
@@ -130,6 +137,7 @@ jobs:
         {
           echo "server=$server"; echo "version=$ver"
           echo "directory=$directory"; echo "service=$service"; echo "smoke_url=$smoke_url"
+          echo "build_source=$build_source"
           echo "deploy_files=$deploy_files"
           echo "db_secret=$db_secret"; echo "db_history_table=$db_history_table"; echo "db_history_schema=$db_history_schema"
         } >> "$GITHUB_OUTPUT"
@@ -281,9 +289,11 @@ jobs:
 
     - name: Build and deploy (cloudbuild.yaml)
       working-directory: ${{ needs.prepare.outputs.directory }}
+      env:
+        BUILD_SOURCE: ${{ needs.prepare.outputs.build_source }}
       run: |
         gcloud builds submit --project "$GCP_PROJECT" --config cloudbuild.yaml \
-          --substitutions "TAG_NAME=$VERSION" .
+          --substitutions "TAG_NAME=$VERSION" "$BUILD_SOURCE"
 
     - name: Remove the untracked files
       if: always()

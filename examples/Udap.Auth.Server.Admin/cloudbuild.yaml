@@ -1,7 +1,11 @@
+# Submit the examples folder, one up from here, not this folder: the pages are the sibling project
+# Udap.Auth.Server.Admin.UI, and the image needs both. From this folder:
+#   gcloud builds submit --config cloudbuild.yaml --substitutions TAG_NAME=<version> ..
+# examples/.gcloudignore uploads these two projects and nothing else from the examples.
 steps:
 # Build the container image
 - name: 'gcr.io/cloud-builders/docker'
-  args: [ 'build', '-t', 'us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/udap.auth.server.admin:$TAG_NAME', '--build-arg', 'TAG_NAME=$TAG_NAME', '--file', './Dockerfile.gcp', '.' ]
+  args: [ 'build', '-t', 'us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/udap.auth.server.admin:$TAG_NAME', '--build-arg', 'TAG_NAME=$TAG_NAME', '--file', './Udap.Auth.Server.Admin/Dockerfile.gcp', '.' ]
 
 # See:: https://cloud.google.com/build/docs/deploying-builds/deploy-cloud-run
 # Push the container image to Artifact Registry
