@@ -1,9 +1,12 @@
-# What `gcloud builds submit` uploads for Udap.Auth.Server.Admin (its cloudbuild.yaml): the two projects of
-# the admin tool and nothing else. The other examples hold certificates and keys that must never be uploaded.
-# No other example submits from here; each of those submits its own folder with its own .gcloudignore.
+# What `gcloud builds submit` uploads for the two admin tools, Udap.Auth.Server.Admin and Udap.Idp.Admin
+# (their cloudbuild.yaml): the two projects of each and nothing else. The other examples hold certificates
+# and keys that must never be uploaded. No other example submits from here; each of those submits its own
+# folder with its own .gcloudignore.
 /*
 !/Udap.Auth.Server.Admin/
 !/Udap.Auth.Server.Admin.UI/
+!/Udap.Idp.Admin/
+!/Udap.Idp.Admin.UI/
 
 .gcloudignore
 .git

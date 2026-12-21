@@ -4,6 +4,7 @@
 #   idp/v0.9.28.1           examples/Udap.Identity.Provider  → udap-idenity-provider  (kappi.securedcontrols.net)
 #   proxy-server/v0.9.28.1  examples/Udap.Proxy.Server       → udap-proxy-server       (fhirlabs.net)
 #   auth-admin/v0.9.28.1    examples/Udap.Auth.Server.Admin  → udap-auth-admin         (behind Identity-Aware Proxy)
+#   idp-admin/v0.9.28.1     examples/Udap.Idp.Admin          → udap-idp-admin          (behind Identity-Aware Proxy)
 #
 #   git tag auth-server/v0.9.28.1 && git push origin auth-server/v0.9.28.1
 #
@@ -17,13 +18,15 @@
 # so the image, its .gcloudignore and the service's settings are exactly those of a manual deploy. The smoke job
 # checks the live service afterwards.
 #
-# auth-admin differs in three ways. Its pages are a second project, examples/Udap.Auth.Server.Admin.UI, so its
-# build is given the examples folder instead of its own: examples/.gcloudignore uploads those two projects and
-# nothing else. It has no untracked files, so nothing is copied from the bucket. And it only
-# answers users signed in through Identity-Aware Proxy, which this workflow is not: instead of calling the app,
-# the deploy job checks that Cloud Run serves the new image (the app refuses to start on a missing connection
-# string or an open access configuration, which fails the deploy), and the smoke job checks that an anonymous
-# request to the repository variable AUTH_ADMIN_URL, when set, is turned away.
+# The two admin tools, auth-admin and idp-admin, differ in three ways. The pages of each are a second project
+# (examples/Udap.Auth.Server.Admin.UI, examples/Udap.Idp.Admin.UI), so the build is given the examples folder
+# instead of the server's own: examples/.gcloudignore uploads the admin projects and nothing else. They have no
+# untracked files, so nothing is copied from the bucket. And they only answer users signed in through
+# Identity-Aware Proxy, which this workflow is not: instead of calling the app, the deploy job checks that
+# Cloud Run serves the new image (the app refuses to start on a missing connection string or an open access
+# configuration, which fails the deploy), and the smoke job checks that an anonymous request to the repository
+# variable AUTH_ADMIN_URL or IDP_ADMIN_URL, when set, is turned away. idp-admin only reads the identity
+# provider's database: nothing is migrated for it.
 #
 # Database migrations. No server migrates its database when it starts, so the deploy job does it first, for the
 # servers that use the authorization server's database (auth-server and auth-admin): it scripts the UdapDbContext
@@ -48,12 +51,14 @@ on:
     - "proxy-server/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
     - "auth-admin/v[0-9]+.[0-9]+.[0-9]+"
     - "auth-admin/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
+    - "idp-admin/v[0-9]+.[0-9]+.[0-9]+"
+    - "idp-admin/v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       server:
         description: "Server to deploy"
         type: choice
-        options: [ auth-server, idp, proxy-server, auth-admin ]
+        options: [ auth-server, idp, proxy-server, auth-admin, idp-admin ]
       version:
         description: "Version to tag the image with, e.g. 0.9.28.1"
         required: true
@@ -81,6 +86,8 @@ jobs:
       build_source: ${{ steps.server.outputs.build_source }}
       service: ${{ steps.server.outputs.service }}
       smoke_url: ${{ steps.server.outputs.smoke_url }}
+      protected_url: ${{ steps.server.outputs.protected_url }}
+      protected_var: ${{ steps.server.outputs.protected_var }}
       deploy_files: ${{ steps.server.outputs.deploy_files }}
       db_secret: ${{ steps.server.outputs.db_secret }}
       db_history_table: ${{ steps.server.outputs.db_history_table }}
@@ -91,6 +98,8 @@ jobs:
       env:
         INPUT_SERVER: ${{ inputs.server }}
         INPUT_VERSION: ${{ inputs.version }}
+        AUTH_ADMIN_URL: ${{ vars.AUTH_ADMIN_URL }}
+        IDP_ADMIN_URL: ${{ vars.IDP_ADMIN_URL }}
       run: |
         if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
           server="$INPUT_SERVER"; ver="$INPUT_VERSION"
@@ -104,13 +113,15 @@ jobs:
         fi
 
         # smoke_url: a public page the new revision must answer with JSON. Empty for a server that answers
-        # nobody anonymously. deploy_files: whether the server has untracked files in the bucket.
+        # nobody anonymously; protected_url is then the address an anonymous request must be turned away from,
+        # and protected_var the repository variable that holds it. deploy_files: whether the server has untracked files in the bucket.
         # db_secret: the settings secret whose ConnectionStrings:DefaultConnection names the database to migrate
         # before the deploy. Empty for a server whose database this workflow does not migrate. db_history_*: the
         # table that lists the database's applied migrations. build_source: the folder given to Cloud Build,
         # relative to the server's directory.
         deploy_files=true
         build_source=.
+        protected_url=; protected_var=
         db_secret=; db_history_table=; db_history_schema=
         case "$server" in
           auth-server)
@@ -126,9 +137,15 @@ jobs:
           auth-admin)
             directory=examples/Udap.Auth.Server.Admin; service=udap-auth-admin
             smoke_url=; deploy_files=false
+            protected_url="$AUTH_ADMIN_URL"; protected_var=AUTH_ADMIN_URL
             # The image needs the sibling project with the pages: examples/.gcloudignore limits the upload.
             build_source=..
             db_secret=udap_auth_appsettings; db_history_table=__migrations_history; db_history_schema=udap ;;
+          idp-admin)
+            directory=examples/Udap.Idp.Admin; service=udap-idp-admin
+            smoke_url=; deploy_files=false
+            protected_url="$IDP_ADMIN_URL"; protected_var=IDP_ADMIN_URL
+            build_source=.. ;;
           *)
             echo "::error::'$server' is not a server this workflow deploys"
             exit 1 ;;
@@ -137,6 +154,7 @@ jobs:
         {
           echo "server=$server"; echo "version=$ver"
           echo "directory=$directory"; echo "service=$service"; echo "smoke_url=$smoke_url"
+          echo "protected_url=$protected_url"; echo "protected_var=$protected_var"
           echo "build_source=$build_source"
           echo "deploy_files=$deploy_files"
           echo "db_secret=$db_secret"; echo "db_history_table=$db_history_table"; echo "db_history_schema=$db_history_schema"
@@ -398,11 +416,12 @@ jobs:
     steps:
     - name: Check that anonymous requests are turned away
       env:
-        PROTECTED_URL: ${{ vars.AUTH_ADMIN_URL }}
+        PROTECTED_URL: ${{ needs.prepare.outputs.protected_url }}
+        PROTECTED_VAR: ${{ needs.prepare.outputs.protected_var }}
         SERVICE: ${{ needs.prepare.outputs.service }}
       run: |
         if [ -z "$PROTECTED_URL" ]; then
-          echo "::notice::Repository variable AUTH_ADMIN_URL is not set: the anonymous-access check was skipped."
+          echo "::notice::Repository variable $PROTECTED_VAR is not set: the anonymous-access check was skipped."
           exit 0
         fi
         failed=0

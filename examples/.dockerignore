@@ -1,9 +1,12 @@
-# The Docker build context of Udap.Auth.Server.Admin is this folder, because its pages are the sibling project
-# Udap.Auth.Server.Admin.UI. Nothing else is sent to Docker: the other examples hold certificates and keys.
+# The Docker build context of the two admin tools, Udap.Auth.Server.Admin and Udap.Idp.Admin, is this folder,
+# because the pages of each are a sibling project (Udap.Auth.Server.Admin.UI, Udap.Idp.Admin.UI). Nothing else
+# is sent to Docker: the other examples hold certificates and keys.
 # No other example builds from here; each of those builds from its own folder with its own ignore file.
 *
 !Udap.Auth.Server.Admin
 !Udap.Auth.Server.Admin.UI
+!Udap.Idp.Admin
+!Udap.Idp.Admin.UI
 
 # directories
 **/bin/
