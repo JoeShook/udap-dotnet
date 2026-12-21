@@ -1,0 +1,90 @@
+@page "/Sessions"
+@inject IdpAdminDataService AdminData
+@inject TimeProvider Time
+
+<PageTitle>Sessions</PageTitle>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The sessions could not be read: @_error</MudAlert>
+}
+
+<MudText Class="mb-4">
+    The sign-in sessions the identity provider keeps on the server, most recently used first.
+</MudText>
+
+@if (_sessions.Truncated)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4">Showing the @_sessions.Items.Count.ToString("N0") most recently used of @_sessions.Total.ToString("N0") sessions.</MudAlert>
+}
+
+<MudTable Items="@_sessions.Items" Dense="true" Hover="true" Loading="@_loading" Filter="new Func<UserSession, bool>(Matches)">
+    <ToolBarContent>
+        <MudText Typo="Typo.h6">Sessions</MudText>
+        <MudSpacer />
+        <MudTextField @bind-Value="_search" Placeholder="Search" Adornment="Adornment.Start" Immediate="true"
+                      AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0" />
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh><MudTableSortLabel SortBy="new Func<UserSession, object?>(x => x.DisplayName)">User</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<UserSession, object?>(x => x.SubjectId)">Subject (sub)</MudTableSortLabel></MudTh>
+        <MudTh>Session ID</MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<UserSession, object?>(x => x.Created)">Created (UTC)</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<UserSession, object?>(x => x.Renewed)">Last used (UTC)</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="new Func<UserSession, object?>(x => x.Expires)">Expires (UTC)</MudTableSortLabel></MudTh>
+        <MudTh>Status</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="User">@context.DisplayName</MudTd>
+        <MudTd DataLabel="Subject (sub)" Class="break-all">@context.SubjectId</MudTd>
+        <MudTd DataLabel="Session ID" Class="break-all">@context.SessionId</MudTd>
+        <MudTd DataLabel="Created (UTC)">@AdminTheme.Utc(context.Created)</MudTd>
+        <MudTd DataLabel="Last used (UTC)">@AdminTheme.Utc(context.Renewed)</MudTd>
+        <MudTd DataLabel="Expires (UTC)">@AdminTheme.Utc(context.Expires)</MudTd>
+        <MudTd DataLabel="Status">
+            @if (context.IsActive(Time.GetUtcNow().UtcDateTime))
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Success">active</MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small">expired</MudChip>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>There are no sessions.</MudText>
+    </NoRecordsContent>
+    <PagerContent>
+        <MudTablePager />
+    </PagerContent>
+</MudTable>
+
+@code {
+    private Listing<UserSession> _sessions = new();
+    private bool _loading = true;
+    private string _search = string.Empty;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _sessions = await AdminData.GetSessions();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.GetBaseException().Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool Matches(UserSession session) =>
+        string.IsNullOrWhiteSpace(_search)
+        || Contains(session.DisplayName) || Contains(session.SubjectId) || Contains(session.SessionId);
+
+    private bool Contains(string? value) => value?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true;
+}

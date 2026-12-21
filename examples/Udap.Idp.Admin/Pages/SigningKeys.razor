@@ -1,0 +1,61 @@
+@page "/SigningKeys"
+@inject IdpAdminDataService AdminData
+
+<PageTitle>Signing keys</PageTitle>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The signing keys could not be read: @_error</MudAlert>
+}
+
+<MudText Class="mb-4">
+    The keys IdentityServer's automatic key management keeps for signing tokens, newest first. It makes a new
+    key before the current one retires and removes old ones itself. The key material is not shown.
+</MudText>
+
+<MudTable Items="@_keys" Dense="true" Hover="true" Loading="@_loading">
+    <ToolBarContent>
+        <MudText Typo="Typo.h6">Signing keys</MudText>
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh>Key ID (kid)</MudTh>
+        <MudTh>Algorithm</MudTh>
+        <MudTh>Use</MudTh>
+        <MudTh>Created (UTC)</MudTh>
+        <MudTh>X.509 certificate</MudTh>
+        <MudTh>Stored encrypted</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Key ID (kid)" Class="break-all">@context.Id</MudTd>
+        <MudTd DataLabel="Algorithm">@context.Algorithm</MudTd>
+        <MudTd DataLabel="Use">@context.Use</MudTd>
+        <MudTd DataLabel="Created (UTC)">@AdminTheme.Utc(context.Created)</MudTd>
+        <MudTd DataLabel="X.509 certificate">@(context.IsX509Certificate ? "yes" : "no")</MudTd>
+        <MudTd DataLabel="Stored encrypted">@(context.DataProtected ? "yes" : "no")</MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>There are no keys in the database.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    private List<SigningKey> _keys = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _keys = await AdminData.GetSigningKeys();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.GetBaseException().Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

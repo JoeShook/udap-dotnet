@@ -1,0 +1,125 @@
+@page "/Communities"
+@inject IdpAdminDataService AdminData
+@inject TimeProvider Time
+
+<PageTitle>Communities</PageTitle>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The communities could not be read: @_error</MudAlert>
+}
+
+<MudText Class="mb-4">
+    The communities this identity provider trusts. A client registers with a certificate that chains to one of
+    a community's anchors.
+</MudText>
+
+<MudTable Items="@_communities" Dense="true" Hover="true" Loading="@_loading">
+    <ToolBarContent>
+        <MudText Typo="Typo.h6">Communities</MudText>
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh />
+        <MudTh>Name</MudTh>
+        <MudTh>Anchors</MudTh>
+        <MudTh>Intermediates</MudTh>
+        <MudTh>Default</MudTh>
+        <MudTh>Enabled</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>
+            <MudIconButton Size="Size.Small" aria-label="Show details"
+                           Icon="@(context.ShowDetails ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                           OnClick="@(() => context.ShowDetails = !context.ShowDetails)" />
+        </MudTd>
+        <MudTd DataLabel="Name">@context.Name</MudTd>
+        <MudTd DataLabel="Anchors">@context.Anchors.Count</MudTd>
+        <MudTd DataLabel="Intermediates">@context.Anchors.Sum(a => a.Intermediates.Count)</MudTd>
+        <MudTd DataLabel="Default">@(context.Default ? "yes" : "")</MudTd>
+        <MudTd DataLabel="Enabled">
+            <MudIcon Size="Size.Small"
+                     Icon="@(context.Enabled ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Block)"
+                     Color="@(context.Enabled ? Color.Success : Color.Error)" />
+        </MudTd>
+    </RowTemplate>
+    <ChildRowContent>
+        @if (context.ShowDetails)
+        {
+            <MudTr>
+                <td colspan="6">
+                    <MudPaper Class="pa-4 ma-2" Elevation="0" Outlined="true">
+                        @if (context.Anchors.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2">This community has no anchors, so no client can register in it.</MudText>
+                        }
+                        else
+                        {
+                            <MudSimpleTable Dense="true" Elevation="0">
+                                <thead>
+                                    <tr><th>Certificate</th><th>Subject</th><th>Valid (UTC)</th><th>Thumbprint</th><th>Status</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var anchor in context.Anchors)
+                                    {
+                                        @CertificateRow("Anchor", anchor)
+
+                                        @foreach (var intermediate in anchor.Intermediates)
+                                        {
+                                            @CertificateRow("Intermediate", intermediate)
+                                        }
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        }
+                    </MudPaper>
+                </td>
+            </MudTr>
+        }
+    </ChildRowContent>
+    <NoRecordsContent>
+        <MudText>There are no communities.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    private List<TrustCommunity> _communities = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _communities = await AdminData.GetCommunities();
+
+            // Few enough to open them all.
+            if (_communities.Count <= 5)
+            {
+                _communities.ForEach(c => c.ShowDetails = true);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.GetBaseException().Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private RenderFragment CertificateRow(string kind, TrustCertificate certificate) => __builder =>
+    {
+        var status = certificate.Status(Time.GetUtcNow().UtcDateTime);
+
+        <tr>
+            <td>@kind</td>
+            <td class="break-word">@certificate.Name</td>
+            <td>@AdminTheme.Date(certificate.BeginDate) to @AdminTheme.Date(certificate.EndDate)</td>
+            <td class="break-all">@certificate.Thumbprint</td>
+            <td>
+                <MudChip T="string" Size="Size.Small" Color="@(status == "valid" ? Color.Success : Color.Error)">@status</MudChip>
+            </td>
+        </tr>
+    };
+}

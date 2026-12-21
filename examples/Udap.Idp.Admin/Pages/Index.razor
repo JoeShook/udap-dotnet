@@ -1,0 +1,88 @@
+@page "/"
+@inject IdpAdminDataService AdminData
+
+<PageTitle>Overview</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Overview</MudText>
+<MudText Class="mb-6">
+    What the identity provider holds: its users and their sign-in sessions and grants, the clients registered
+    with it, the communities it trusts with their anchors and intermediates, and its signing keys.
+</MudText>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">The database could not be read: @_error</MudAlert>
+}
+else if (_overview == null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudGrid>
+        @foreach (var tile in Tiles(_overview))
+        {
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="pa-4" Elevation="2">
+                    <MudLink Href="@tile.Href" Underline="Underline.None" Color="Color.Inherit">
+                        <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudIcon Icon="@tile.Icon" Color="Color.Primary" Size="Size.Large" />
+                            <div>
+                                <MudText Typo="Typo.h4">@(tile.Count?.ToString("N0") ?? "n/a")</MudText>
+                                <MudText Typo="Typo.body2">@tile.Label</MudText>
+                            </div>
+                        </MudStack>
+                    </MudLink>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+
+    @foreach (var problem in _overview.Problems)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-4">@problem</MudAlert>
+    }
+
+    <MudPaper Class="pa-4 mt-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true">Database</MudText>
+        <MudSimpleTable Dense="true" Elevation="0">
+            <tbody>
+                <tr><td>Host</td><td>@_overview.DatabaseHost</td></tr>
+                <tr><td>Database</td><td>@_overview.DatabaseName</td></tr>
+                <tr><td>Provider</td><td>@_overview.DatabaseProvider</td></tr>
+                <tr><td>Admin tool</td><td>@BuildInfo.Version (Udap.Server @BuildInfo.UdapVersion)</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+}
+
+@code {
+    private Overview? _overview;
+    private string? _error;
+
+    private record Tile(string Label, int? Count, string Icon, string Href);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _overview = await AdminData.GetOverview();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.GetBaseException().Message;
+        }
+    }
+
+    private static IEnumerable<Tile> Tiles(Overview overview) =>
+    [
+        new("Users", overview.Users, Icons.Material.Filled.People, "Users"),
+        new("Active sessions", overview.ActiveSessions, Icons.Material.Filled.Login, "Sessions"),
+        new("Grants", overview.Grants, Icons.Material.Filled.Key, "Grants"),
+        new("Registered clients", overview.Clients, Icons.Material.Filled.Apps, "Clients"),
+        new("Communities", overview.Communities, Icons.Material.Filled.Groups, "Communities"),
+        new("Anchors", overview.Anchors, Icons.Material.Filled.Anchor, "Communities"),
+        new("Intermediates", overview.Intermediates, Icons.Material.Filled.AccountTree, "Communities"),
+        new("Signing keys", overview.SigningKeys, Icons.Material.Filled.VpnKey, "SigningKeys")
+    ];
+}
