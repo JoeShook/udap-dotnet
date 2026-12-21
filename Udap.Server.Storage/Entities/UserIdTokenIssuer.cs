@@ -38,13 +38,24 @@ public class UserIdTokenIssuer
     /// </summary>
     public string? Audiences { get; set; }
 
+    /// <summary>
+    /// The <c>acr</c> values accepted from this issuer, separated by spaces. Empty accepts any token, including
+    /// one with no <c>acr</c>.
+    /// </summary>
+    public string? AuthenticationContextClasses { get; set; }
+
     /// <summary>Tokens from a disabled issuer are refused.</summary>
     public bool Enabled { get; set; }
 
     /// <summary><see cref="Audiences"/> as a list.</summary>
-    public List<string> GetAudiences()
+    public List<string> GetAudiences() => Split(Audiences);
+
+    /// <summary><see cref="AuthenticationContextClasses"/> as a list.</summary>
+    public List<string> GetAuthenticationContextClasses() => Split(AuthenticationContextClasses);
+
+    private static List<string> Split(string? values)
     {
-        return (Audiences ?? string.Empty)
+        return (values ?? string.Empty)
             .Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Distinct(StringComparer.Ordinal)
             .ToList();

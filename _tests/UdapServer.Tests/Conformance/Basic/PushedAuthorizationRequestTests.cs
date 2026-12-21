@@ -501,6 +501,102 @@ public class PushedAuthorizationRequestTests
         AssertUserIdTokenRejected(parResponse, "too old");
     }
 
+    private const string ProofedAcr = "urn:example:assurance:proofed";
+    private const string UnproofedAcr = "urn:example:assurance:unproofed";
+
+    [Fact]
+    public async Task Par_WithUserIdToken_AtARequiredAcr_StoresTheVerifiedIdentity()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, acceptedAcr: [ProofedAcr, "urn:example:assurance:other"]));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, acr: ProofedAcr));
+
+        Assert.False(parResponse.IsError, parResponse.Raw);
+        Assert.Equal(ProofedAcr, (await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!))?.AuthenticationContextClass);
+    }
+
+    [Theory]
+    [InlineData(UnproofedAcr)]
+    [InlineData("URN:EXAMPLE:ASSURANCE:PROOFED")] // compared exactly
+    [InlineData(ProofedAcr + "/")]
+    public async Task Par_WithUserIdToken_AtAnAcrThatIsNotRequired_IsRejected(string acr)
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, acceptedAcr: [ProofedAcr]));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, acr: acr));
+
+        AssertUserIdTokenRejected(parResponse, "id_token acr is not accepted");
+        Assert.Equal(HttpStatusCode.BadRequest, parResponse.HttpStatusCode);
+        Assert.Equal("Authorization extension 'udap-user-id-token': id_token acr is not accepted", parResponse.Json?.GetProperty("error_description").GetString());
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_WithoutAnAcr_IsRejected_WhenOneIsRequired()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, acceptedAcr: [ProofedAcr]));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        AssertUserIdTokenRejected(parResponse, "id_token acr is not accepted");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_AtAnyAcrOrNone_IsAccepted_WhenNoneIsRequired()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var withAcr = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, acr: UnproofedAcr));
+        var withoutAcr = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        Assert.False(withAcr.IsError, withAcr.Raw);
+        Assert.False(withoutAcr.IsError, withoutAcr.Raw);
+        Assert.Equal(UnproofedAcr, (await ReadPushedUserIdentity(pipeline, withAcr.RequestUri!))?.AuthenticationContextClass);
+        Assert.Null((await ReadPushedUserIdentity(pipeline, withoutAcr.RequestUri!))?.AuthenticationContextClass);
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_FromAnIssuerTrustedInTheStore_AppliesItsRequiredAcr()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(services =>
+        {
+            identityService.Trust(AppClientIdAtIdentityService, trustedIssuer: "https://someone-else.example")(services);
+            services.AddScoped<IUserIdTokenIssuerStore>(_ => new StoredIssuers(new Udap.Server.Storage.Entities.UserIdTokenIssuer
+            {
+                Issuer = FakeIdentityService.Issuer,
+                AuthenticationContextClasses = ProofedAcr + "\n urn:example:assurance:other",
+                Enabled = true
+            }));
+        });
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var accepted = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, acr: ProofedAcr));
+        var refused = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, acr: UnproofedAcr));
+
+        Assert.False(accepted.IsError, accepted.Raw);
+        AssertUserIdTokenRejected(refused, "id_token acr is not accepted");
+    }
+
     [Fact]
     public async Task Par_WithUserIdToken_AsAJsonObject_IsRejected()
     {
@@ -781,7 +877,7 @@ public class PushedAuthorizationRequestTests
         public bool HasDiscoveryDocument { get; init; } = true;
 
         /// <summary>Server settings that trust this identity service for tokens issued to <paramref name="audience"/>.</summary>
-        public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null, bool signInUser = false)
+        public Action<IServiceCollection> Trust(string audience, string trustedIssuer = Issuer, TimeSpan? maxTokenAge = null, bool signInUser = false, List<string>? acceptedAcr = null)
         {
             return services =>
             {
@@ -790,23 +886,40 @@ public class PushedAuthorizationRequestTests
                     options.Enabled = true;
                     options.SignInUser = signInUser;
                     options.MaxTokenAge = maxTokenAge;
-                    options.TrustedIssuers.Add(new TrustedUserIdTokenIssuer { Issuer = trustedIssuer, Name = "test", Audiences = [audience] });
+                    options.TrustedIssuers.Add(new TrustedUserIdTokenIssuer
+                    {
+                        Issuer = trustedIssuer,
+                        Name = "test",
+                        Audiences = [audience],
+                        AuthenticationContextClasses = acceptedAcr ?? []
+                    });
                 });
                 services.AddHttpClient(DefaultUserIdTokenValidator.HttpClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => this);
             };
         }
 
-        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null, string? name = null)
+        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null, string? name = null, string? acr = null)
         {
             var key = new RsaSecurityKey(_rsa) { KeyId = keyId ?? KeyId };
             var now = issuedAt ?? DateTime.UtcNow;
+            var claims = new List<Claim> { new("sub", subject) };
+
+            if (name != null)
+            {
+                claims.Add(new Claim("name", name));
+            }
+
+            if (acr != null)
+            {
+                claims.Add(new Claim("acr", acr));
+            }
 
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
                 Issuer = Issuer,
                 Audience = audience,
-                Subject = new ClaimsIdentity(name == null ? [new Claim("sub", subject)] : [new Claim("sub", subject), new Claim("name", name)]),
+                Subject = new ClaimsIdentity(claims),
                 IssuedAt = now,
                 NotBefore = now,
                 Expires = expires ?? now.AddMinutes(5),

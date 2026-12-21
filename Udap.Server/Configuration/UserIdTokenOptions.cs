@@ -109,4 +109,12 @@ public class TrustedUserIdTokenIssuer
     /// does not carry it. The presenting client is authenticated by its certificate either way.
     /// </summary>
     public List<string> Audiences { get; set; } = [];
+
+    /// <summary>
+    /// Optional. The <c>acr</c> values accepted from this issuer, for example the assurance levels at which the
+    /// identity service must have identified the user. Empty, the default, accepts any token, including one with
+    /// no <c>acr</c>. When any are listed, a token whose <c>acr</c> is missing or is not one of them is refused.
+    /// Values are compared exactly; they mean whatever the identity service defines.
+    /// </summary>
+    public List<string> AuthenticationContextClasses { get; set; } = [];
 }

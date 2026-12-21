@@ -136,6 +136,7 @@ namespace Udap.Server.Extensions
                 issuer.Property(x => x.Name).HasMaxLength(200);
                 issuer.Property(x => x.JwksUri).HasMaxLength(2000);
                 issuer.Property(x => x.Audiences).HasMaxLength(4000);
+                issuer.Property(x => x.AuthenticationContextClasses).HasMaxLength(4000);
 
                 issuer.HasIndex(x => x.Issuer).IsUnique();
             });

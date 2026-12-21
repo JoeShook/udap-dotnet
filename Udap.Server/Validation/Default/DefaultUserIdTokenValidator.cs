@@ -25,7 +25,8 @@ namespace Udap.Server.Validation.Default;
 /// Verifies a <c>udap-user-id-token</c> ID token against <see cref="UserIdTokenOptions"/>: its issuer must be one
 /// of the trusted issuers, it must be signed by a key from that issuer's OpenID Connect discovery document with
 /// an accepted asymmetric algorithm, it must be within its lifetime (and <see cref="UserIdTokenOptions.MaxTokenAge"/>),
-/// its audience must be one the issuer's entry accepts, and it must name a subject.
+/// its audience must be one the issuer's entry accepts, it must name a subject, and its <c>acr</c> must be one the
+/// issuer's entry accepts, when the entry lists any.
 /// </summary>
 public class DefaultUserIdTokenValidator : IUserIdTokenValidator
 {
@@ -87,7 +88,14 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
 
         return stored == null
             ? null
-            : new TrustedUserIdTokenIssuer { Issuer = stored.Issuer, Name = stored.Name, JwksUri = stored.JwksUri, Audiences = stored.GetAudiences() };
+            : new TrustedUserIdTokenIssuer
+            {
+                Issuer = stored.Issuer,
+                Name = stored.Name,
+                JwksUri = stored.JwksUri,
+                Audiences = stored.GetAudiences(),
+                AuthenticationContextClasses = stored.GetAuthenticationContextClasses()
+            };
     }
 
     /// <inheritdoc />
@@ -178,6 +186,15 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             }
         }
 
+        var acr = token.TryGetPayloadValue<string>(JwtClaimTypes.AuthenticationContextClassReference, out var acrValue) ? acrValue : null;
+
+        if (trusted.AuthenticationContextClasses.Count > 0
+            && (string.IsNullOrEmpty(acr) || !trusted.AuthenticationContextClasses.Contains(acr, StringComparer.Ordinal)))
+        {
+            _logger.LogWarning("udap-user-id-token id_token from {Issuer} presented by client {ClientId} has acr {Acr}, which is not one this issuer's entry accepts", issuer, context.ClientId, acr ?? "(none)");
+            return Reject("id_token acr is not accepted");
+        }
+
         return UserIdTokenValidationResult.Success(new PushedUserIdentity
         {
             Issuer = issuer,
@@ -185,7 +202,7 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             ClientId = context.ClientId,
             Expires = new DateTimeOffset(token.ValidTo, TimeSpan.Zero).ToUnixTimeSeconds(),
             AuthenticationTime = token.TryGetPayloadValue<long>(JwtClaimTypes.AuthenticationTime, out var authTime) ? authTime : null,
-            AuthenticationContextClass = token.TryGetPayloadValue<string>(JwtClaimTypes.AuthenticationContextClassReference, out var acr) ? acr : null,
+            AuthenticationContextClass = acr,
             UseCase = context.Extension.UseCase,
             Name = token.TryGetPayloadValue<string>(JwtClaimTypes.Name, out var name) ? name : null,
             GivenName = token.TryGetPayloadValue<string>(JwtClaimTypes.GivenName, out var givenName) ? givenName : null,
