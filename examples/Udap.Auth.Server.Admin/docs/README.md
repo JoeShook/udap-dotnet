@@ -88,7 +88,11 @@ audience is wrong the app answers `401` and logs `SecurityTokenInvalidAudienceEx
 ## Deploy
 
 `cloudbuild.yaml` builds `Dockerfile.gcp` and deploys the Cloud Run service `udap-auth-admin`, on the same network,
-subnet and egress as `udap-auth-server` because it uses the same database. Built this way (`GCPDeploy=true`) the
+subnet and egress as `udap-auth-server` because it uses the same database. The image needs this project and
+Udap.Auth.Server.Admin.UI, so the build is given the `examples` folder, not this one
+(`gcloud builds submit --config cloudbuild.yaml --substitutions TAG_NAME=<version> ..` from here);
+`examples/.gcloudignore` and `examples/.dockerignore` keep every other example, with its certificates and keys,
+out of the upload and out of the Docker build context. Built this way (`GCPDeploy=true`) the
 project restores the Udap.* libraries from nuget.org, so release the packages a change needs first.
 
 Pushing a tag deploys it through [deploy-examples.yml](../../../.github/workflows/deploy-examples.yml):

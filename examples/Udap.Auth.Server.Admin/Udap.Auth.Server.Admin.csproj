@@ -7,7 +7,7 @@
     <UserSecretsId>67a69bee-f587-47ea-a3b4-7c6a8f1aca4f</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileRunArguments>-p "5253:8080" </DockerfileRunArguments>
-    <DockerfileContext>.</DockerfileContext>
+    <DockerfileContext>..</DockerfileContext>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <!-- The pages are in Udap.Auth.Server.Admin.UI. With no .razor file of its own this project would be
          built without _framework/blazor.server.js, and the pages would never start. -->
