@@ -240,6 +240,7 @@ namespace Udap.Auth.Server.Admin.Services
                     Name = i.Name,
                     JwksUri = i.JwksUri,
                     Audiences = i.Audiences,
+                    AuthenticationContextClasses = i.AuthenticationContextClasses,
                     Enabled = i.Enabled
                 }).ToList());
 
@@ -286,6 +287,7 @@ namespace Udap.Auth.Server.Admin.Services
                 entity.Name = string.IsNullOrWhiteSpace(view.Name) ? null : view.Name.Trim();
                 entity.JwksUri = string.IsNullOrWhiteSpace(view.JwksUri) ? null : view.JwksUri.Trim();
                 entity.Audiences = view.NormalizedAudiences();
+                entity.AuthenticationContextClasses = view.NormalizedAuthenticationContextClasses();
                 entity.Enabled = view.Enabled;
 
                 await db.SaveChangesAsync(token);
@@ -297,6 +299,7 @@ namespace Udap.Auth.Server.Admin.Services
                     Name = entity.Name,
                     JwksUri = entity.JwksUri,
                     Audiences = entity.Audiences,
+                    AuthenticationContextClasses = entity.AuthenticationContextClasses,
                     Enabled = entity.Enabled
                 };
             });

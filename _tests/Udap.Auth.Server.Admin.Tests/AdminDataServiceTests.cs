@@ -182,13 +182,17 @@ public class AdminDataServiceTests : IAsyncLifetime
         await Should.ThrowAsync<InvalidOperationException>(() => _data.Save(new TrustedIdentityService { Issuer = "https://IDP.example.com" }));
         await Should.ThrowAsync<InvalidOperationException>(() => _data.Save(new TrustedIdentityService { Issuer = "http://other.example.com" }));
 
+        added.AuthenticationContextClasses.ShouldBeNull();
+
         added.Name = "Two";
         added.Enabled = false;
-        await _data.Save(added);
+        added.AuthenticationContextClasses = "urn:example:two\n urn:example:three";
+        (await _data.Save(added)).AuthenticationContextClasses.ShouldBe("urn:example:two urn:example:three");
 
         var read = (await _data.GetTrustedIdentityServices()).Single();
         read.Name.ShouldBe("Two");
         read.Enabled.ShouldBeFalse();
+        read.AuthenticationContextClasses.ShouldBe("urn:example:two urn:example:three");
 
         (await _data.DeleteTrustedIdentityService(added.Id)).ShouldBeTrue();
         (await _data.GetTrustedIdentityServices()).ShouldBeEmpty();

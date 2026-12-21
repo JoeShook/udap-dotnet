@@ -72,4 +72,27 @@ public class TrustedIdentityServiceTests
     {
         new TrustedIdentityService { Audiences = audiences }.NormalizedAudiences().ShouldBeNull();
     }
+
+    [Fact]
+    public void RequiredAssuranceLevels_AreSeparatedBySingleSpaces_WithoutRepeats_AndKeptAsTyped()
+    {
+        new TrustedIdentityService { AuthenticationContextClasses = " urn:example:two\r\nurn:example:a,b\turn:example:two " }
+            .NormalizedAuthenticationContextClasses().ShouldBe("urn:example:two urn:example:a,b");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \n ")]
+    public void NoRequiredAssuranceLevels_IsNull(string? values)
+    {
+        new TrustedIdentityService { AuthenticationContextClasses = values }.NormalizedAuthenticationContextClasses().ShouldBeNull();
+    }
+
+    [Fact]
+    public void LongRequiredAssuranceLevels_AreRefused()
+    {
+        new TrustedIdentityService { Issuer = "https://idp.example.com", AuthenticationContextClasses = new string('a', 4001) }
+            .Validate().ShouldNotBeNull();
+    }
 }
