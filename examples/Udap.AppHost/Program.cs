@@ -102,6 +102,13 @@ builder.AddProject<Projects.Udap_Auth_Server_Admin>("udap-auth-admin", "Udap.Aut
     .WaitForCompletion(authSeed)
     .WithExplicitStart();
 
+// The same for the first identity provider: a read-only look at its users, sessions, grants and clients.
+builder.AddProject<Projects.Udap_Idp_Admin>("udap-idp-admin", "Udap.Idp.Admin")
+    .WithDevHost("udap-idp-admin.dev.localhost")
+    .WithReference(idp1Db, "DefaultConnection")
+    .WaitForCompletion(idp1Seed)
+    .WithExplicitStart();
+
 // ── UdapEd ──────────────────────────────────────────────────────────────────
 // The UDAP test client (https://github.com/JoeShook/UdapEd), from its published container image, for
 // discovery, registration, tokens and Tiered OAuth against the servers above.
