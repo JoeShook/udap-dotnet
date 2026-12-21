@@ -9,6 +9,9 @@
     <DockerfileRunArguments>-p "5253:8080" </DockerfileRunArguments>
     <DockerfileContext>.</DockerfileContext>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <!-- The pages are in Udap.Auth.Server.Admin.UI. With no .razor file of its own this project would be
+         built without _framework/blazor.server.js, and the pages would never start. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -24,7 +27,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
-    <PackageReference Include="MudBlazor" Version="9.16.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
@@ -37,6 +39,12 @@
 
   <ItemGroup Condition="'$(GCPDeploy)' == '' OR '$(GCPDeploy)' != 'true' ">
     <ProjectReference Include="../../Udap.Server/Udap.Server.csproj" />
+  </ItemGroup>
+
+  <!-- The pages, layout and look. This project is their web host: it adds the access rule and reads the
+       database for them. -->
+  <ItemGroup>
+    <ProjectReference Include="../Udap.Auth.Server.Admin.UI/Udap.Auth.Server.Admin.UI.csproj" />
   </ItemGroup>
 
 </Project>

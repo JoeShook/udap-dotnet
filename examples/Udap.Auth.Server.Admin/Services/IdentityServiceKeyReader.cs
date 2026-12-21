@@ -8,15 +8,10 @@
 #endregion
 
 using System.Text.Json;
+using Udap.Auth.Server.Admin.UI.ViewModel;
 
 namespace Udap.Auth.Server.Admin.Services
 {
-    /// <summary>One signing key an identity service publishes.</summary>
-    public record IdentityServiceKey(string? KeyId, string? KeyType, string? Algorithm, string? Use);
-
-    /// <summary>The keys read for one identity service, or why they could not be read.</summary>
-    public record IdentityServiceKeys(string? JwksUri, IReadOnlyList<IdentityServiceKey> Keys, string? Error);
-
     /// <summary>
     /// Reads the signing keys an identity service publishes, the way the authorization server will: from the
     /// entry's JWKS URI, or from the <c>jwks_uri</c> of the issuer's OpenID Connect discovery document. Shown

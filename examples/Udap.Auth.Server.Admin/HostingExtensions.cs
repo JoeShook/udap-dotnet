@@ -8,12 +8,11 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using MudBlazor.Services;
 using Serilog;
 using Udap.Auth.Server.Admin.Security;
 using Udap.Auth.Server.Admin.Services;
 using Udap.Auth.Server.Admin.Services.DataBase;
-using Udap.Auth.Server.Admin.Services.State;
+using Udap.Auth.Server.Admin.UI;
 using Udap.Server.Storage.DbContexts;
 using Udap.Server.Storage.Entities;
 
@@ -37,27 +36,37 @@ public static class HostingExtensions
         builder.Services.AddServerSideBlazor();
         builder.Services.AddCascadingAuthenticationState();
 
-        builder.Services.AddUdapDbContext<UdapDbContext>(options =>
-        {
-            options.UdapDbContext = b => b.UseNpgsql(connectionString);
-        });
+        builder.Services.AddAuthAdminData(b => b.UseNpgsql(connectionString));
 
-        builder.Services.AddScoped<ICommunityService, CommunityService>();
-        builder.Services.AddScoped<IAnchorService, AnchorService>();
-        builder.Services.AddScoped<IIntermediateCertificateService, IntermediateCertificateService>();
-        builder.Services.AddScoped<IUdapAdminCommunityValidator, UdapAdminCommunityValidator>();
-        builder.Services.AddScoped<IUdapCertificateValidator<Anchor>, UdapAdminAnchorValidator>();
-        builder.Services.AddScoped<IUdapCertificateValidator<Intermediate>, UdapAdminRootCertificateValidator>();
-        builder.Services.AddSingleton<AdminDataService>();
-        builder.Services.AddHttpClient(IdentityServiceKeyReader.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
-        builder.Services.AddSingleton<IdentityServiceKeyReader>();
-
-        builder.Services.AddMudServices();
-
-        // Per circuit (per browser tab): the community being edited is one user's choice, not everybody's.
-        builder.Services.AddScoped<CommunityState>();
+        // The pages are Udap.Auth.Server.Admin.UI's. This host gives them the signed-in name and, above, the data.
+        builder.Services.AddAuthAdminUI();
+        builder.Services.AddScoped<ICurrentAdmin, CurrentAdmin>();
 
         return builder.Build();
+    }
+
+    /// <summary>
+    /// What answers the pages' <see cref="IAuthAdminData"/> from the authorization server's database.
+    /// </summary>
+    public static IServiceCollection AddAuthAdminData(this IServiceCollection services, Action<DbContextOptionsBuilder> configureDatabase)
+    {
+        services.AddUdapDbContext<UdapDbContext>(options =>
+        {
+            options.UdapDbContext = configureDatabase;
+        });
+
+        services.AddScoped<ICommunityService, CommunityService>();
+        services.AddScoped<IAnchorService, AnchorService>();
+        services.AddScoped<IIntermediateCertificateService, IntermediateCertificateService>();
+        services.AddScoped<IUdapAdminCommunityValidator, UdapAdminCommunityValidator>();
+        services.AddScoped<IUdapCertificateValidator<Anchor>, UdapAdminAnchorValidator>();
+        services.AddScoped<IUdapCertificateValidator<Intermediate>, UdapAdminRootCertificateValidator>();
+        services.AddSingleton<AdminDataService>();
+        services.AddSingleton<IAuthAdminData>(provider => provider.GetRequiredService<AdminDataService>());
+        services.AddHttpClient(IdentityServiceKeyReader.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<IdentityServiceKeyReader>();
+
+        return services;
     }
 
     /// <summary>

@@ -10,7 +10,8 @@
 using Microsoft.EntityFrameworkCore;
 using Udap.Auth.Server.Admin.Mappers;
 using Udap.Auth.Server.Admin.Services.DataBase;
-using Udap.Auth.Server.Admin.ViewModel;
+using Udap.Auth.Server.Admin.UI;
+using Udap.Auth.Server.Admin.UI.ViewModel;
 using Udap.Server.Storage;
 using Udap.Server.Storage.DbContexts;
 using Udap.Server.Storage.Mappers;
@@ -21,7 +22,7 @@ namespace Udap.Auth.Server.Admin.Services
     /// What the pages read and write, called in process. Every call runs in its own service scope, so it gets
     /// a fresh DbContext: a Blazor Server circuit lives for as long as the browser tab, far too long to share one.
     /// </summary>
-    public class AdminDataService
+    public class AdminDataService : IAuthAdminData
     {
         private readonly IServiceScopeFactory _scopeFactory;
 
@@ -310,6 +311,21 @@ namespace Udap.Auth.Server.Admin.Services
 
                 return true;
             });
+
+        public Task<About> GetAbout(CancellationToken token = default) =>
+            Task.FromResult(new About
+            {
+                Version = BuildInfo.Version,
+                UdapVersion = BuildInfo.UdapVersion,
+                Started = BuildInfo.Started,
+                OperatingSystem = BuildInfo.OperatingSystem,
+                Runtime = BuildInfo.Runtime,
+                Cryptography = BuildInfo.Cryptography,
+                MlDsaSupported = BuildInfo.MlDsaSupported
+            });
+
+        public Task<IdentityServiceKeys> ReadIdentityServiceKeys(string issuer, string? jwksUri, CancellationToken token = default) =>
+            Run<IdentityServiceKeyReader, IdentityServiceKeys>(reader => reader.ReadAsync(issuer, jwksUri, token));
 
         private async Task<TResult> Run<TService, TResult>(Func<TService, Task<TResult>> work) where TService : notnull
         {

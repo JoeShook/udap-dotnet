@@ -8,7 +8,7 @@
 #endregion
 
 using Shouldly;
-using Udap.Auth.Server.Admin.ViewModel;
+using Udap.Auth.Server.Admin.UI.ViewModel;
 
 namespace Udap.Auth.Server.Admin.Tests;
 

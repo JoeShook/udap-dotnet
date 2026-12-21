@@ -1,6 +1,11 @@
 # Udap.Auth.Server.Admin
 
-A Blazor Server app (MudBlazor) for the UDAP tables of [Udap.Auth.Server](../../Udap.Auth.Server/)'s database.
+A Blazor Server app for the UDAP tables of [Udap.Auth.Server](../../Udap.Auth.Server/)'s database. Its pages,
+layout and look (Microsoft FluentUI Blazor) are the Razor class library
+[Udap.Auth.Server.Admin.UI](../../Udap.Auth.Server.Admin.UI/), which has no server in it: the pages reach the data
+only through `IAuthAdminData` and the signed-in name through `ICurrentAdmin`. This project is their web host: it
+adds the access rule below and answers both interfaces from the database, so another host (a Blazor Hybrid app)
+can show the same pages with its own answers.
 
 | Page | What it does |
 |:---|:---|
@@ -12,7 +17,7 @@ A Blazor Server app (MudBlazor) for the UDAP tables of [Udap.Auth.Server](../../
 
 It reads and writes through `UdapDbContext` (Udap.Server.Storage) on PostgreSQL and does not run migrations: the
 database is created and migrated by [UdapDb.Postgres](../../migrations/UdapDb.Postgres/). To add a page, add the
-`.razor` file under `Pages/` and one line to `Shared/NavMenu.razor`.
+`.razor` file under `Pages/` of Udap.Auth.Server.Admin.UI and one line to the list in its `Layout/MainLayout.razor`.
 
 Anyone who can use this app can change which certificate authorities the auth server trusts. Read
 [How it is protected](#how-it-is-protected) before running it anywhere but your own machine.
