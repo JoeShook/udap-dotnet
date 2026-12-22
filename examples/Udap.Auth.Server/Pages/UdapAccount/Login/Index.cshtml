@@ -74,6 +74,24 @@
                 </div>
             </form>
 
+            @if (Model.CanSignUp || Model.CanResetPassword)
+            {
+                <p class="sc-small">
+                    @if (Model.CanResetPassword)
+                    {
+                        <a asp-page="/UdapAccount/ForgotPassword/Index" data-testid="login-forgot">Forgot your password?</a>
+                    }
+                    @if (Model.CanSignUp)
+                    {
+                        @if (Model.CanResetPassword)
+                        {
+                            <text> · </text>
+                        }
+                        <a asp-page="/UdapAccount/Register/Index" data-testid="login-register">Create an account</a>
+                    }
+                </p>
+            }
+
             @if (Model.PasskeysEnabled)
             {
                 <form method="post" asp-page-handler="Passkey" class="sc-stack-sm" data-passkey-form>

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
+using Udap.UI.AspNetIdentity.Accounts;
 using Udap.UI.AspNetIdentity.Security;
 using Udap.UI.Pages;
 using Udap.UI.Pages.Account.Login;
@@ -31,10 +32,17 @@ public class Index : PageModel
     private readonly IUdapLoginService _login;
     private readonly IUdapAccountSecurityService? _security;
 
-    public Index(IUdapLoginService login, IOptions<TestAccountOptions>? testAccounts = null, IUdapAccountSecurityService? security = null)
+    public Index(
+        IUdapLoginService login,
+        IOptions<TestAccountOptions>? testAccounts = null,
+        IUdapAccountSecurityService? security = null,
+        IUdapAccountService? accounts = null,
+        IOptions<UdapAccountOptions>? accountOptions = null)
     {
         _login = login;
         _security = security;
+        CanResetPassword = accounts != null;
+        CanSignUp = accounts != null && accountOptions?.Value.AllowSignUp == true;
         TestAccounts = testAccounts?.Value?.Accounts ?? [];
     }
 
@@ -44,6 +52,12 @@ public class Index : PageModel
 
     [BindProperty]
     public InputModel Input { get; set; } = new();
+
+    /// <summary>People may create an account of their own here.</summary>
+    public bool CanSignUp { get; }
+
+    /// <summary>The server can email a password reset link.</summary>
+    public bool CanResetPassword { get; }
 
     /// <summary>What the browser returned from its passkey prompt.</summary>
     [BindProperty]

@@ -1,0 +1,31 @@
+@page
+@model Udap.Auth.Server.Pages.UdapAccount.ConfirmEmail.Index
+@{
+    ViewData["Title"] = "Confirm your email";
+}
+
+<div class="sc-single">
+    <section class="sc-stack" aria-labelledby="confirm-title">
+        @if (Model.Confirmed)
+        {
+            <div class="sc-stack-sm">
+                <h1 id="confirm-title">Your email address is confirmed</h1>
+                <p class="sc-lede" data-testid="confirm-ok">Sign in next. The first time, you'll set up the second step of your sign-in.</p>
+            </div>
+            <div class="sc-actions">
+                <a class="sc-button" asp-page="/UdapAccount/Login/Index" data-testid="confirm-sign-in">Sign in</a>
+            </div>
+        }
+        else
+        {
+            <div class="sc-stack-sm">
+                <h1 id="confirm-title">That link didn't work</h1>
+                <p class="sc-lede" data-testid="confirm-failed">It may be more than a day old, or not copied in full.</p>
+            </div>
+            <p>Create the account again with the same email address and we'll send a new link.</p>
+            <div class="sc-actions">
+                <a class="sc-button" asp-page="/UdapAccount/Register/Index">Send a new link</a>
+            </div>
+        }
+    </section>
+</div>
