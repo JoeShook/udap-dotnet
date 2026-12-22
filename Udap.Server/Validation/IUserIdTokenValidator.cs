@@ -76,6 +76,16 @@ public class PushedUserIdentity
     [JsonPropertyName("exp")]
     public long Expires { get; set; }
 
+    /// <summary>When the ID token was issued (<c>iat</c>), in seconds since the epoch.</summary>
+    [JsonPropertyName("iat")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? IssuedAt { get; set; }
+
+    /// <summary>When this server verified the ID token at the PAR endpoint, in seconds since the epoch.</summary>
+    [JsonPropertyName("received_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReceivedAt { get; set; }
+
     /// <summary>When the user authenticated at the identity service, in seconds since the epoch, when the token says.</summary>
     [JsonPropertyName("auth_time")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

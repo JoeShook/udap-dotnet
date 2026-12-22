@@ -23,8 +23,10 @@ namespace Udap.Server.Validation.Default;
 
 /// <summary>
 /// Verifies a <c>udap-user-id-token</c> ID token against <see cref="UserIdTokenOptions"/>: its issuer must be one
-/// of the trusted issuers, it must be signed by a key from that issuer's OpenID Connect discovery document with
+/// of the trusted issuers, it must be an ID token and not another kind of JWT from that issuer (an access token
+/// or a logout token), it must be signed by a key from that issuer's OpenID Connect discovery document with
 /// an accepted asymmetric algorithm, it must be within its lifetime (and <see cref="UserIdTokenOptions.MaxTokenAge"/>),
+/// it must say when it was issued and that time must not be in the future,
 /// its audience must be one the issuer's entry accepts, it must name a subject, and its <c>acr</c> must be one the
 /// issuer's entry accepts, when the entry lists any.
 /// </summary>
@@ -111,14 +113,28 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
         }
 
         string issuer;
+        string? type;
+        bool isLogoutToken;
         try
         {
-            issuer = handler.ReadJsonWebToken(idToken).Issuer;
+            var unverified = handler.ReadJsonWebToken(idToken);
+            issuer = unverified.Issuer;
+            type = unverified.Typ;
+            isLogoutToken = unverified.TryGetPayloadValue<object>("events", out _);
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not read the udap-user-id-token id_token from client {ClientId}", context.ClientId);
             return Reject("id_token is not a signed JWT");
+        }
+
+        // An ID token has no "typ" header or the generic "JWT". An issuer signs its access tokens ("at+jwt")
+        // and logout tokens ("logout+jwt", an "events" claim) with the same keys, and they also name a user:
+        // neither is proof that the user signed in for this app.
+        if ((!string.IsNullOrEmpty(type) && !string.Equals(type, "JWT", StringComparison.OrdinalIgnoreCase)) || isLogoutToken)
+        {
+            _logger.LogWarning("udap-user-id-token from client {ClientId} carries a JWT of type {Type} that is not an ID token", context.ClientId, type ?? "(none)");
+            return Reject("id_token is not an ID token");
         }
 
         var trusted = string.IsNullOrEmpty(issuer)
@@ -177,9 +193,29 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             return Reject("id_token has no sub");
         }
 
+        // OpenID Connect requires iat. A token dated in the future is not one the issuer has issued yet.
+        if (token.IssuedAt == DateTime.MinValue)
+        {
+            return Reject("id_token has no iat");
+        }
+
+        if (token.IssuedAt > now.UtcDateTime + options.ClockSkew)
+        {
+            _logger.LogWarning("udap-user-id-token id_token from {Issuer} presented by client {ClientId} has an iat in the future", issuer, context.ClientId);
+            return Reject("id_token iat is in the future");
+        }
+
+        long? authenticationTime = token.TryGetPayloadValue<long>(JwtClaimTypes.AuthenticationTime, out var authTime) ? authTime : null;
+
+        if (authenticationTime > now.Add(options.ClockSkew).ToUnixTimeSeconds())
+        {
+            _logger.LogWarning("udap-user-id-token id_token from {Issuer} presented by client {ClientId} has an auth_time in the future", issuer, context.ClientId);
+            return Reject("id_token auth_time is in the future");
+        }
+
         if (options.MaxTokenAge is { } maxAge)
         {
-            if (token.IssuedAt == DateTime.MinValue || now.UtcDateTime - token.IssuedAt > maxAge + options.ClockSkew)
+            if (now.UtcDateTime - token.IssuedAt > maxAge + options.ClockSkew)
             {
                 _logger.LogWarning("udap-user-id-token id_token from {Issuer} presented by client {ClientId} is older than {MaxAge}", issuer, context.ClientId, maxAge);
                 return Reject("id_token is too old");
@@ -201,7 +237,9 @@ public class DefaultUserIdTokenValidator : IUserIdTokenValidator
             Subject = token.Subject,
             ClientId = context.ClientId,
             Expires = new DateTimeOffset(token.ValidTo, TimeSpan.Zero).ToUnixTimeSeconds(),
-            AuthenticationTime = token.TryGetPayloadValue<long>(JwtClaimTypes.AuthenticationTime, out var authTime) ? authTime : null,
+            IssuedAt = new DateTimeOffset(token.IssuedAt, TimeSpan.Zero).ToUnixTimeSeconds(),
+            ReceivedAt = now.ToUnixTimeSeconds(),
+            AuthenticationTime = authenticationTime,
             AuthenticationContextClass = acr,
             UseCase = context.Extension.UseCase,
             Name = token.TryGetPayloadValue<string>(JwtClaimTypes.Name, out var name) ? name : null,

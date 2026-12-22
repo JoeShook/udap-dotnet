@@ -27,8 +27,15 @@ namespace Udap.Server.ResponseHandling;
 /// </summary>
 /// <remarks>
 /// The login page is still used when the client asked for it (<c>prompt=login</c> or
-/// <c>prompt=select_account</c>), when the user already has a session that does not satisfy the request,
-/// and whenever <see cref="UserIdTokenOptions.SignInUser"/> is off. Consent is not affected.
+/// <c>prompt=select_account</c>), when the session made from the pushed identity does not satisfy the request
+/// (<c>max_age</c>, an identity provider restriction), and whenever <see cref="UserIdTokenOptions.SignInUser"/>
+/// is off. Consent is not affected.
+/// <para>
+/// A session the browser already had before the request was pushed is not used unless it was made from the
+/// same identity: the app was told who the user is by the ID token, so the tokens it gets must be that user's
+/// and not those of whoever was signed in at this server. Such a session is replaced by one for the pushed
+/// identity. A session the user started at the login page after the push is used as it is.
+/// </para>
 /// </remarks>
 public class UdapAuthorizeInteractionResponseGenerator : AuthorizeInteractionResponseGenerator
 {
@@ -56,7 +63,7 @@ public class UdapAuthorizeInteractionResponseGenerator : AuthorizeInteractionRes
 
         var response = await base.ProcessLoginAsync(request, ct);
 
-        if (!response.IsLogin || clientAskedForLogin)
+        if (response.IsError || clientAskedForLogin)
         {
             return response;
         }
@@ -74,13 +81,6 @@ public class UdapAuthorizeInteractionResponseGenerator : AuthorizeInteractionRes
             return response;
         }
 
-        // A session exists and still does not satisfy the request (max_age, an identity provider restriction).
-        // Signing in from the pushed identity again would not change that, so the login page decides.
-        if (request.Subject?.Identity?.IsAuthenticated == true)
-        {
-            return response;
-        }
-
         var identity = DefaultPushedUserIdentityService.Read(
             request.Raw.Get(Constants.PushedAuthorization.UserIdentityParameter),
             request.ClientId ?? string.Empty,
@@ -93,10 +93,51 @@ public class UdapAuthorizeInteractionResponseGenerator : AuthorizeInteractionRes
             return response;
         }
 
+        if (request.Subject?.Identity?.IsAuthenticated == true)
+        {
+            // The session is of the pushed identity, or the user signed in at the login page for this request.
+            // When it still does not satisfy the request (max_age, an identity provider restriction), signing
+            // in from the pushed identity again would not change that, so the login page decides.
+            if (IsSessionOf(request.Subject, identity) || StartedAfterThePush(request.Subject, identity))
+            {
+                return response;
+            }
+
+            Logger.LogInformation(
+                "The browser's session is not of the user identified at the pushed authorization endpoint for client_id {ClientId}; it is not used",
+                request.ClientId);
+
+            // prompt=none: the user must not see a page, and the sign-in may need the login page.
+            if (request.PromptModes.Contains(OidcConstants.PromptModes.None))
+            {
+                return new InteractionResponse { Error = OidcConstants.AuthorizeErrors.LoginRequired };
+            }
+
+            return new InteractionResponse { RedirectUrl = options.SignInPath };
+        }
+
+        if (!response.IsLogin)
+        {
+            return response;
+        }
+
         Logger.LogInformation(
             "Signing the user in from the ID token verified at the pushed authorization endpoint for client_id {ClientId}",
             request.ClientId);
 
         return new InteractionResponse { RedirectUrl = options.SignInPath };
+    }
+
+    private static bool IsSessionOf(System.Security.Claims.ClaimsPrincipal subject, Validation.PushedUserIdentity identity)
+    {
+        return string.Equals(subject.FindFirst(JwtClaimTypes.IdentityProvider)?.Value, identity.Issuer, StringComparison.Ordinal)
+               && string.Equals(subject.FindFirst(UserIdTokenOptions.SessionSubjectClaimType)?.Value, identity.Subject, StringComparison.Ordinal);
+    }
+
+    // An identity stored before this server recorded when it was pushed is treated as before: the session is used.
+    private static bool StartedAfterThePush(System.Security.Claims.ClaimsPrincipal subject, Validation.PushedUserIdentity identity)
+    {
+        return identity.ReceivedAt is not { } receivedAt
+               || (long.TryParse(subject.FindFirst(JwtClaimTypes.AuthenticationTime)?.Value, out var sessionStarted) && sessionStarted >= receivedAt);
     }
 }

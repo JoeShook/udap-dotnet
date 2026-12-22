@@ -167,7 +167,10 @@ edits it under "Trusted identity services".
 
 The token's issuer must be listed. Its signature is checked against the keys at the entry's `JwksUri`, or, when
 that is not set, the keys named by the issuer's OpenID Connect discovery document, with an RSA, RSA-PSS or ECDSA algorithm. It must be within its lifetime, name a `sub`, and
-carry an `aud` the issuer's entry lists, when the entry lists any. A token that fails any of these fails the PAR request with
+carry an `aud` the issuer's entry lists, when the entry lists any. It must be an ID token: a JWT whose `typ` header is
+anything but absent or `JWT` (an access token's `at+jwt`, a logout token's `logout+jwt`), or that carries a logout
+token's `events` claim, is refused ("id_token is not an ID token"), since the issuer signs those with the same keys.
+It must carry `iat`, and neither `iat` nor `auth_time` may be in the future. A token that fails any of these fails the PAR request with
 `invalid_request`. The `id_token` must be the compact, signed JWT as issued; the paper's "formatted as a JSON
 Object" cannot be verified and is refused.
 
@@ -186,7 +189,7 @@ accepted only if its `acr` is one of them; a token with another `acr`, or with n
 whatever the identity service defines, for example the levels at which it has proofed the user's identity. The
 accepted token's `acr` is kept in the verified identity either way.
 
-The verified identity (`iss`, `sub`, the presenting `client_id`, expiry) is stored with the pushed parameters as
+The verified identity (`iss`, `sub`, the presenting `client_id`, expiry, `iat`, `auth_time`, when it was received) is stored with the pushed parameters as
 `udap_pushed_user_identity`. A client cannot supply that entry itself. `UserIdTokenOptions.Enabled` is off by
 default: the object is then carried like any other extension and its token is not looked at, though the object
 must still be well formed. Register your own `IUserIdTokenValidator` to replace the checks.
@@ -204,9 +207,18 @@ returns to the authorization request. Consent is shown as usual.
   `"AutoProvisionUsers": false` to send unknown users to the login page instead. A data holder that must match
   the person to its own records does that in its `IUdapUserStore`.
 - The login page is still used when the client sends `prompt=login` or `prompt=select_account`, when the ID
-  token expired before the browser arrived, and when the user already has a session that does not satisfy the
+  token expired before the browser arrived, and when the session made from the token does not satisfy the
   request (`max_age`, an identity provider restriction).
-- A user who already has a session here keeps it; the pushed identity does not replace it.
+- The session says the user authenticated when the ID token says (`auth_time`, or `iat` without it), not when
+  this server read the token. `max_age` is checked against that time, and it is the `auth_time` in the ID token
+  this server issues.
+- A session the browser already had before the request was pushed is used only if it was made from the same
+  identity (same `iss` and `sub`). Any other is replaced by a session for the pushed identity: the app was told
+  who the user is, so it must not receive tokens for whoever happened to be signed in here. With `prompt=none`
+  the request fails with `login_required` instead. A session the user starts at the login page after the push
+  is used as it is.
+- A host with its own sign-in page adds the claim `UserIdTokenOptions.SessionSubjectClaimType` (the token's
+  `sub`) to the session, sets its identity provider to the token's `iss`, and its authentication time as above.
 - Only an identity stored by the PAR endpoint counts. The same parameter on a request sent straight to the
   authorization endpoint is ignored, and the sign-in path does nothing for a request that was not pushed.
 - A host with its own pages points `SignInPath` at a page that calls `IUdapUserIdTokenLoginService.SignInAsync`.
