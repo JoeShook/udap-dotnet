@@ -83,7 +83,30 @@ internal static class HostingExtensions
                 "SqlServer" => b.UseSqlServer(connectionString),
                 "Pgsql" => b.UseNpgsql(connectionString),
                 _ => throw new Exception($"Unsupported provider: {provider}")
+            },
+            identity =>
+            {
+                // Length over composition rules (NIST SP 800-63B). The test users' short passwords are seeded as
+                // hashes and are not checked against this.
+                identity.Password.RequiredLength = 12;
+                identity.Password.RequireDigit = false;
+                identity.Password.RequireLowercase = false;
+                identity.Password.RequireUppercase = false;
+                identity.Password.RequireNonAlphanumeric = false;
+                identity.Password.RequiredUniqueChars = 4;
             })
+            // People create their own accounts (Pages/UdapAccount/Register, ConfirmEmail, ForgotPassword,
+            // ResetPassword) when the server can send email ("Smtp" section) or runs in development, where the
+            // emails are written to the log. "Accounts:AllowSignUp" overrides either way.
+            .AddUdapAccounts(options =>
+            {
+                options.ServerName = "SecuredControls";
+                options.PublicOrigin = builder.Configuration["Accounts:PublicOrigin"];
+                options.AllowSignUp = builder.Configuration.GetValue(
+                    "Accounts:AllowSignUp",
+                    builder.Environment.IsDevelopment() || !string.IsNullOrWhiteSpace(builder.Configuration["Smtp:Host"]));
+            })
+            .AddUdapSmtpEmail(builder.Configuration.GetSection("Smtp"))
             // The second step of signing in: an authenticator app, passkeys, recovery codes
             // (Pages/UdapAccount/SecondStep and Security). Every account with a password must have one, unless
             // "AccountSecurity:Required" is false. The test users are left out: their passwords are public, so

@@ -15,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Configuration;
+using Udap.UI.AspNetIdentity.Accounts;
 using Udap.UI.AspNetIdentity.Security;
 using Udap.UI.Services;
 
@@ -67,6 +69,61 @@ public static class UdapAspNetIdentityServiceCollectionExtensions
 
         services.RemoveAll<IProfileService>();
         services.AddScoped<IProfileService, UdapUserProfileService>();
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Adds sign-up, email confirmation and password reset (<see cref="IUdapAccountService"/>). An account
+    /// cannot sign in until its email address is confirmed. Emails go to the registered
+    /// <see cref="IUdapEmailSender"/>; without one they are written to the log, which suits a developer's machine
+    /// only. Call <see cref="AddUdapSmtpEmail"/> to send them. The host supplies the pages.
+    /// </summary>
+    /// <remarks>
+    /// Existing users whose <c>EmailConfirmed</c> is false can no longer sign in with a password; test users
+    /// seeded by this package are stored as confirmed.
+    /// </remarks>
+    public static IdentityBuilder AddUdapAccounts(this IdentityBuilder builder, Action<UdapAccountOptions>? configure = null)
+    {
+        var services = builder.Services;
+
+        services.AddOptions<UdapAccountOptions>();
+        if (configure != null)
+        {
+            services.Configure(configure);
+        }
+
+        services.Configure<IdentityOptions>(options => options.SignIn.RequireConfirmedEmail = true);
+
+        // The confirmation and reset links carry Identity's Data Protection tokens.
+        services.AddDataProtection();
+        builder.AddDefaultTokenProviders();
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<UdapEmailBudget>();
+        services.TryAddSingleton<UdapEmailOutbox>();
+        services.AddHostedService(sp => sp.GetRequiredService<UdapEmailOutbox>());
+        services.TryAddScoped<IUdapEmailSender, LoggingEmailSender>();
+        services.TryAddScoped(
+            typeof(IUdapAccountService),
+            typeof(UdapAccountService<>).MakeGenericType(builder.UserType));
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Sends the account emails through the SMTP server described by <paramref name="configuration"/>
+    /// (<see cref="UdapSmtpOptions"/>), when it names a host and a From address. Otherwise nothing changes.
+    /// </summary>
+    public static IdentityBuilder AddUdapSmtpEmail(this IdentityBuilder builder, IConfiguration configuration)
+    {
+        builder.Services.Configure<UdapSmtpOptions>(configuration);
+
+        if (configuration.Get<UdapSmtpOptions>()?.IsConfigured == true)
+        {
+            builder.Services.RemoveAll<IUdapEmailSender>();
+            builder.Services.AddScoped<IUdapEmailSender, SmtpEmailSender>();
+        }
 
         return builder;
     }
