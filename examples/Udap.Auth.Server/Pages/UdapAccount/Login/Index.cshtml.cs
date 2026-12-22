@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
+using Udap.UI.AspNetIdentity.Security;
 using Udap.UI.Pages;
 using Udap.UI.Pages.Account.Login;
 using Udap.UI.Services;
@@ -28,10 +29,12 @@ namespace Udap.Auth.Server.Pages.UdapAccount.Login;
 public class Index : PageModel
 {
     private readonly IUdapLoginService _login;
+    private readonly IUdapAccountSecurityService? _security;
 
-    public Index(IUdapLoginService login, IOptions<TestAccountOptions>? testAccounts = null)
+    public Index(IUdapLoginService login, IOptions<TestAccountOptions>? testAccounts = null, IUdapAccountSecurityService? security = null)
     {
         _login = login;
+        _security = security;
         TestAccounts = testAccounts?.Value?.Accounts ?? [];
     }
 
@@ -41,6 +44,13 @@ public class Index : PageModel
 
     [BindProperty]
     public InputModel Input { get; set; } = new();
+
+    /// <summary>What the browser returned from its passkey prompt.</summary>
+    [BindProperty]
+    public string? Credential { get; set; }
+
+    /// <summary>The server offers passkeys and this request may use an account on this server.</summary>
+    public bool PasskeysEnabled => _security != null && View.EnableLocalLogin;
 
     /// <summary>The UDAP Tiered OAuth provider, when the request carries an <c>idp</c> to hand sign-in to.</summary>
     public UdapExternalProvider? TieredProvider =>
@@ -90,6 +100,31 @@ public class Index : PageModel
         var username = Input.Username;
         await BuildModelAsync(Input.ReturnUrl);
         Input.Username = username;
+        return Page();
+    }
+
+    /// <summary>The options for the browser's passkey prompt. No account is named: the browser offers the passkeys it holds for this server.</summary>
+    public async Task<IActionResult> OnPostPasskeyOptions()
+    {
+        return _security == null
+            ? NotFound()
+            : Content(await _security.BeginPasskeySignInAsync(HttpContext), "application/json");
+    }
+
+    /// <summary>Signs in with a passkey alone: the device checked the person, so no password or code is asked.</summary>
+    public async Task<IActionResult> OnPostPasskey()
+    {
+        var returnUrl = Input.ReturnUrl;
+        await BuildModelAsync(returnUrl);
+
+        if (PasskeysEnabled && !string.IsNullOrEmpty(Credential)
+            && await _security!.CompletePasskeySignInAsync(HttpContext, Credential) is { } signIn)
+        {
+            return this.ToActionResult(await _login.SignInUserAsync(HttpContext, signIn.User, rememberLogin: false, returnUrl, signIn.Methods));
+        }
+
+        ModelState.Clear();
+        ModelState.AddModelError(string.Empty, "That passkey was not accepted. Try again, or sign in with your password.");
         return Page();
     }
 
