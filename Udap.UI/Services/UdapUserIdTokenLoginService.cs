@@ -118,7 +118,12 @@ public class UdapUserIdTokenLoginService : IUdapUserIdTokenLoginService
         var identityServerUser = new IdentityServerUser(user.SubjectId)
         {
             DisplayName = hasName ? user.Username : DisplayNameOf(identity) ?? user.Username,
-            IdentityProvider = identity.Issuer
+            IdentityProvider = identity.Issuer,
+            // When the user authenticated at the identity service, not when this server read the token: this is
+            // what max_age is checked against and what this server's own ID token gives as auth_time.
+            AuthenticationTime = AuthenticationTimeOf(identity, (httpContext.RequestServices.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System).GetUtcNow()),
+            // Marks the session as this identity's, so a later request that pushes the same identity uses it.
+            AdditionalClaims = { new Claim(UserIdTokenOptions.SessionSubjectClaimType, identity.Subject) }
         };
 
         await httpContext.SignInAsync(identityServerUser, new AuthenticationProperties());
@@ -129,6 +134,15 @@ public class UdapUserIdTokenLoginService : IUdapUserIdTokenLoginService
         return context.IsNativeClient()
             ? UdapInteractionResult.NativeClientRedirect(returnUrl)
             : UdapInteractionResult.Redirect(returnUrl);
+    }
+
+    // Without auth_time the token still says the user had authenticated by the time it was issued.
+    private static DateTime AuthenticationTimeOf(PushedUserIdentity identity, DateTimeOffset now)
+    {
+        var seconds = identity.AuthenticationTime ?? identity.IssuedAt;
+        var authenticated = seconds is { } value ? DateTimeOffset.FromUnixTimeSeconds(value) : now;
+
+        return (authenticated > now ? now : authenticated).UtcDateTime;
     }
 
     private static string? DisplayNameOf(PushedUserIdentity identity)

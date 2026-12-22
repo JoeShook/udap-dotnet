@@ -640,7 +640,178 @@ public class PushedAuthorizationRequestTests
         Assert.Null(await ReadPushedUserIdentity(pipeline, parResponse.RequestUri!));
     }
 
+    [Theory]
+    [InlineData("at+jwt")]
+    [InlineData("logout+jwt")]
+    public async Task Par_WithUserIdToken_ThatIsAnotherKindOfToken_IsRejected(string type)
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, type: type));
+
+        AssertUserIdTokenRejected(parResponse, "id_token is not an ID token");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_ThatIsALogoutToken_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, logoutToken: true));
+
+        AssertUserIdTokenRejected(parResponse, "id_token is not an ID token");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_IssuedInTheFuture_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService,
+                issuedAt: DateTime.UtcNow.AddHours(1), notBefore: DateTime.UtcNow, expires: DateTime.UtcNow.AddHours(2)));
+
+        AssertUserIdTokenRejected(parResponse, "id_token iat is in the future");
+    }
+
+    [Fact]
+    public async Task Par_WithUserIdToken_AuthenticatedInTheFuture_IsRejected()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, authenticated: DateTime.UtcNow.AddHours(1)));
+
+        AssertUserIdTokenRejected(parResponse, "id_token auth_time is in the future");
+    }
+
     // ---- udap-user-id-token: signing the user in from the verified identity ----
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_DoesNotUseAnotherUsersSession()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+        var pkce = new Pkce();
+        var authenticated = DateTime.UtcNow.AddMinutes(-3);
+
+        // Somebody else signed in at this server earlier, in the same browser.
+        await pipeline.LoginAsync(new Duende.IdentityServer.IdentityServerUser("bob") { AuthenticationTime = DateTime.UtcNow.AddMinutes(-10) }.CreatePrincipal());
+        pipeline.LoginWasCalled = false;
+
+        var parResponse = await pipeline.BackChannelClient.PushAuthorizationAsync(BasicParRequest(clientId, clientCert, pkce)
+            .WithExtension(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken,
+                new UdapUserIdTokenAuthorizationExtension { IdToken = identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, authenticated: authenticated) })
+            .Build());
+        Assert.False(parResponse.IsError, parResponse.Raw);
+
+        var final = await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(pipeline.UserIdTokenSignInWasCalled);
+        Assert.False(pipeline.LoginWasCalled);
+        var code = QueryHelpers.ParseQuery(final.Query)["code"].ToString();
+
+        var tokenRequest = AccessTokenRequestForAuthorizationCodeBuilder
+            .Create(clientId, IdentityServerPipeline.TokenEndpoint, clientCert, RedirectUri, code)
+            .Build();
+        tokenRequest.CodeVerifier = pkce.CodeVerifier;
+        var tokenResponse = await pipeline.BackChannelClient.ExchangeCodeForTokenResponse(tokenRequest);
+        Assert.False(tokenResponse.IsError, tokenResponse.Raw);
+
+        // The tokens are the pushed identity's, not bob's, and say when that user authenticated at the identity service.
+        var user = pipeline.Resolve<Duende.IdentityServer.Test.TestUserStore>()
+            .FindByExternalProvider(FakeIdentityService.Issuer, "user-123");
+        Assert.Equal(user.SubjectId, ReadClaim(tokenResponse.IdentityToken!, "sub"));
+        Assert.Equal(new DateTimeOffset(authenticated, TimeSpan.Zero).ToUnixTimeSeconds().ToString(), ReadClaim(tokenResponse.IdentityToken!, "auth_time"));
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_UsesTheSessionMadeFromTheSameIdentity()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var first = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, authenticated: DateTime.UtcNow.AddMinutes(-3)));
+        await FollowAuthorize(pipeline, clientId, first.RequestUri!);
+        Assert.True(pipeline.UserIdTokenSignInWasCalled);
+        pipeline.UserIdTokenSignInWasCalled = false;
+
+        var second = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, authenticated: DateTime.UtcNow.AddMinutes(-3)));
+        var final = await FollowAuthorize(pipeline, clientId, second.RequestUri!);
+
+        Assert.True(QueryHelpers.ParseQuery(final.Query).ContainsKey("code"), final.ToString());
+        Assert.False(pipeline.UserIdTokenSignInWasCalled);
+        Assert.False(pipeline.LoginWasCalled);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_UsesASessionStartedAtTheLoginPageAfterThePush()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(services =>
+        {
+            identityService.Trust(AppClientIdAtIdentityService, signInUser: true)(services);
+            services.Configure<UserIdTokenOptions>(options => options.AutoProvisionUsers = false);
+        });
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await PushWithUserIdToken(pipeline, clientId, clientCert,
+            identityService.IssueIdToken("user-123", AppClientIdAtIdentityService));
+
+        // No local user is linked to the identity, so the user gets the login page and signs in there.
+        await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+        Assert.True(pipeline.LoginWasCalled);
+        await pipeline.LoginAsync("bob");
+        pipeline.UserIdTokenSignInWasCalled = false;
+
+        var final = await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        Assert.True(QueryHelpers.ParseQuery(final.Query).ContainsKey("code"), final.ToString());
+        Assert.False(pipeline.UserIdTokenSignInWasCalled);
+    }
+
+    [Fact]
+    public async Task Authorize_AfterParWithUserIdToken_ShowsTheLoginPage_WhenTheUserAuthenticatedLongerAgoThanMaxAge()
+    {
+        var identityService = new FakeIdentityService();
+        var pipeline = BuildPipeline(identityService.Trust(AppClientIdAtIdentityService, signInUser: true));
+        var clientCert = LoadClientCert();
+        var clientId = await RegisterAuthorizationCodeClient(pipeline, clientCert);
+
+        var parResponse = await pipeline.BackChannelClient.PushAuthorizationAsync(BasicParRequest(clientId, clientCert)
+            .WithParameter("max_age", "60")
+            .WithExtension(UdapConstants.UdapAuthorizationExtensions.UdapUserIdToken,
+                new UdapUserIdTokenAuthorizationExtension { IdToken = identityService.IssueIdToken("user-123", AppClientIdAtIdentityService, authenticated: DateTime.UtcNow.AddMinutes(-10)) })
+            .Build());
+        Assert.False(parResponse.IsError, parResponse.Raw);
+
+        await FollowAuthorize(pipeline, clientId, parResponse.RequestUri!);
+
+        // Signed in from the token once; that session is ten minutes old, so the user must sign in again here.
+        Assert.True(pipeline.UserIdTokenSignInWasCalled);
+        Assert.True(pipeline.LoginWasCalled);
+    }
 
     [Fact]
     public async Task Authorize_AfterParWithUserIdToken_SignsTheUserIn_WithoutTheLoginPage()
@@ -899,11 +1070,22 @@ public class PushedAuthorizationRequestTests
             };
         }
 
-        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null, string? name = null, string? acr = null)
+        public string IssueIdToken(string subject, string audience, DateTime? issuedAt = null, DateTime? expires = null, string? keyId = null, string? name = null, string? acr = null,
+            string? type = null, DateTime? notBefore = null, DateTime? authenticated = null, bool logoutToken = false)
         {
             var key = new RsaSecurityKey(_rsa) { KeyId = keyId ?? KeyId };
             var now = issuedAt ?? DateTime.UtcNow;
             var claims = new List<Claim> { new("sub", subject) };
+
+            if (authenticated != null)
+            {
+                claims.Add(new Claim("auth_time", new DateTimeOffset(authenticated.Value, TimeSpan.Zero).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64));
+            }
+
+            if (logoutToken)
+            {
+                claims.Add(new Claim("events", """{"http://schemas.openid.net/event/backchannel-logout":{}}""", Microsoft.IdentityModel.JsonWebTokens.JsonClaimValueTypes.Json));
+            }
 
             if (name != null)
             {
@@ -921,8 +1103,9 @@ public class PushedAuthorizationRequestTests
                 Audience = audience,
                 Subject = new ClaimsIdentity(claims),
                 IssuedAt = now,
-                NotBefore = now,
+                NotBefore = notBefore ?? now,
                 Expires = expires ?? now.AddMinutes(5),
+                TokenType = type,
                 SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256)
             });
         }

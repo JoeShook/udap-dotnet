@@ -26,6 +26,13 @@ public class UserIdTokenOptions
     public const string SectionName = "UserIdToken";
 
     /// <summary>
+    /// Claim on a session that was signed in from a verified <c>udap-user-id-token</c>: the ID token's
+    /// <c>sub</c>. With the session's <c>idp</c> claim, which holds the ID token's <c>iss</c>, it says whose
+    /// identity the session was made from. A host with its own sign-in page adds it to the session it creates.
+    /// </summary>
+    public const string SessionSubjectClaimType = "udap_user_id_token_sub";
+
+    /// <summary>
     /// Verify the ID token at the PAR endpoint and refuse the request when it does not verify. Default false.
     /// </summary>
     public bool Enabled { get; set; }
