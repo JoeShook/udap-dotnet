@@ -70,7 +70,9 @@ internal static class HostingExtensions
 
         // SecuredControls Auth: this server's own sign-in, consent, sign-out and error pages (Pages/) call the
         // Udap.UI interaction services. The library's developer pages (grants, diagnostics...) still render.
-        builder.Services.AddUdapUI();
+        // An app that asks this server to sign the user out, and registered where to come back to
+        // (post_logout_redirect_uris), gets the browser back without a further click.
+        builder.Services.AddUdapUI(options => options.Logout.AutomaticRedirectAfterSignOut = true);
 
         // The users sign in against ASP.NET Core Identity, kept in the same database (AspNetUsers...).
         // TestUsers seeds the two demo users at startup; see ConfigurePipeline.
