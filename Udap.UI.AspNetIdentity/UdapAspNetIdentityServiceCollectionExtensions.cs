@@ -12,6 +12,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+using Udap.UI.AspNetIdentity.Security;
 using Udap.UI.Services;
 
 namespace Udap.UI.AspNetIdentity;
@@ -33,6 +37,9 @@ public static class UdapAspNetIdentityServiceCollectionExtensions
         Action<IdentityOptions>? configureIdentity = null)
     {
         services.AddDbContext<UdapIdentityDbContext>(configureDbContext);
+
+        // UdapIdentityDbContext has Identity's version 3 schema, which adds the passkey table.
+        services.Configure<IdentityOptions>(options => options.Stores.SchemaVersion = IdentitySchemaVersions.Version3);
 
         return services.AddUdapAspNetIdentity<IdentityUser, UdapIdentityDbContext>(configureIdentity);
     }
@@ -60,6 +67,75 @@ public static class UdapAspNetIdentityServiceCollectionExtensions
 
         services.RemoveAll<IProfileService>();
         services.AddScoped<IProfileService, UdapUserProfileService>();
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Adds the second step of signing in: an authenticator app (one-time codes, set up from a QR code),
+    /// passkeys and recovery codes. After a correct password, a user who has a second step is sent to
+    /// <see cref="UdapAccountSecurityOptions.SecondStepPath"/>, and gets a session only once it is given.
+    /// The host supplies the pages; they call <see cref="IUdapAccountSecurityService"/>.
+    /// </summary>
+    /// <remarks>
+    /// Passkeys need Identity's version 3 schema (<c>AspNetUserPasskeys</c>). <see cref="UdapIdentityDbContext"/>
+    /// has it; a host with its own context sets <c>options.Stores.SchemaVersion</c> itself. The challenge of a
+    /// passkey request and the pending sign-in are protected with ASP.NET Core Data Protection, so servers that
+    /// run more than one instance must share its keys.
+    /// </remarks>
+    public static IdentityBuilder AddUdapAccountSecurity(this IdentityBuilder builder, Action<UdapAccountSecurityOptions>? configure = null)
+    {
+        var services = builder.Services;
+
+        services.AddOptions<UdapAccountSecurityOptions>();
+        if (configure != null)
+        {
+            services.Configure(configure);
+        }
+
+        services.Configure<IdentityOptions>(options => options.Stores.SchemaVersion = IdentitySchemaVersions.Version3);
+
+        // Identity's own check compares the browser's Origin header with the origin inside the signed answer.
+        // Pages served with "Referrer-Policy: no-referrer", as Udap.UI's are, post with "Origin: null", so that
+        // check always fails. What must hold is that the signed origin is this server and no other site was
+        // involved, and that is checked here.
+        services.AddOptions<IdentityPasskeyOptions>()
+            .Configure<IOptionsMonitor<UdapAccountSecurityOptions>>((passkeys, security) =>
+                passkeys.ValidateOrigin ??= context =>
+                {
+                    var allowed = security.CurrentValue.PasskeyOrigins;
+                    var request = context.HttpContext.Request;
+
+                    return ValueTask.FromResult(
+                        !context.CrossOrigin &&
+                        (allowed.Count != 0
+                            ? allowed.Contains(context.Origin)
+                            : string.Equals(context.Origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase)));
+                });
+
+        services.AddDataProtection();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped(
+            typeof(IPasskeyHandler<>).MakeGenericType(builder.UserType),
+            typeof(PasskeyHandler<>).MakeGenericType(builder.UserType));
+        services.TryAddScoped(
+            typeof(IUdapAccountSecurityService),
+            typeof(UdapAccountSecurityService<>).MakeGenericType(builder.UserType));
+        services.TryAddScoped<IUdapSecondStepGate, UdapSecondStepGate>();
+
+        // The cookie between the password and the second step. It is not a session.
+        services.AddAuthentication().AddCookie(UdapPendingSignIn.Scheme);
+        services.AddOptions<CookieAuthenticationOptions>(UdapPendingSignIn.Scheme)
+            .Configure<IOptions<UdapAccountSecurityOptions>>((cookie, security) =>
+            {
+                cookie.Cookie.Name = "udap.secondstep";
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                cookie.Cookie.SameSite = SameSiteMode.Lax;
+                cookie.Cookie.IsEssential = true;
+                cookie.ExpireTimeSpan = security.Value.PendingLifetime;
+                cookie.SlidingExpiration = false;
+            });
 
         return builder;
     }

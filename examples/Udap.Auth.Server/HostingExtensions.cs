@@ -83,6 +83,24 @@ internal static class HostingExtensions
                 "SqlServer" => b.UseSqlServer(connectionString),
                 "Pgsql" => b.UseNpgsql(connectionString),
                 _ => throw new Exception($"Unsupported provider: {provider}")
+            })
+            // The second step of signing in: an authenticator app, passkeys, recovery codes
+            // (Pages/UdapAccount/SecondStep and Security). Every account with a password must have one, unless
+            // "AccountSecurity:Required" is false. The test users are left out: their passwords are public, so
+            // one tester setting up an authenticator would lock the others out. "AccountSecurity:ExemptTestUsers"
+            // false asks them too, to try the pages on a developer's own machine.
+            .AddUdapAccountSecurity(options =>
+            {
+                options.Required = builder.Configuration.GetValue("AccountSecurity:Required", true);
+                options.Issuer = "SecuredControls";
+
+                if (builder.Configuration.GetValue("AccountSecurity:ExemptTestUsers", true))
+                {
+                    foreach (var testUser in TestUsers.Users)
+                    {
+                        options.ExemptSubjects.Add(testUser.SubjectId);
+                    }
+                }
             });
 
         // Login page helper: one sign-in row per test user (alice, bob) so testers need not remember credentials.
