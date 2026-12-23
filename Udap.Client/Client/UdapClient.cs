@@ -107,9 +107,10 @@ namespace Udap.Client
             {
                 var resultDocument = await RegisterAuthCodeFlow(certificates, scopes, _udapClientOptions.TieredOAuthClientLogo, [redirectUrl], null, cancellationToken);
 
-                if(string.IsNullOrEmpty(resultDocument.GetError()))
+                if (!string.IsNullOrEmpty(resultDocument.GetError()))
                 {
-                    _logger.LogWarning("Tiered OAuth Client: Unable to register client to {RegistrationEndpoint}", this.UdapServerMetadata?.RegistrationEndpoint);
+                    _logger.LogWarning("Tiered OAuth Client: Unable to register client to {RegistrationEndpoint}. Error: {Error}. Description: {ErrorDescription}",
+                        this.UdapServerMetadata?.RegistrationEndpoint, resultDocument.GetError(), resultDocument.GetErrorDescription());
                 }
 
                 return resultDocument;
@@ -140,9 +141,10 @@ namespace Udap.Client
             {
                 var resultDocument = await RegisterAuthCodeFlow(certificates, scopes, logo, redirectUrl, issuer, cancellationToken);
 
-                if (string.IsNullOrEmpty(resultDocument.GetError()))
+                if (!string.IsNullOrEmpty(resultDocument.GetError()))
                 {
-                    _logger.LogWarning("UdapClient: Unable to register authorization_code client to {RegistrationEndpoint}", this.UdapServerMetadata?.RegistrationEndpoint);
+                    _logger.LogWarning("UdapClient: Unable to register authorization_code client to {RegistrationEndpoint}. Error: {Error}. Description: {ErrorDescription}",
+                        this.UdapServerMetadata?.RegistrationEndpoint, resultDocument.GetError(), resultDocument.GetErrorDescription());
                 }
 
                 return resultDocument;
@@ -191,9 +193,10 @@ namespace Udap.Client
             {
                 var resultDocument = await RegisterClientCredFlow(certificates, scopes, logo, issuer, cancellationToken);
 
-                if (string.IsNullOrEmpty(resultDocument.GetError()))
+                if (!string.IsNullOrEmpty(resultDocument.GetError()))
                 {
-                    _logger.LogWarning("UdapClient: Unable to register client_credentials client to {RegistrationEndpoint}", this.UdapServerMetadata?.RegistrationEndpoint);
+                    _logger.LogWarning("UdapClient: Unable to register client_credentials client to {RegistrationEndpoint}. Error: {Error}. Description: {ErrorDescription}",
+                        this.UdapServerMetadata?.RegistrationEndpoint, resultDocument.GetError(), resultDocument.GetErrorDescription());
                 }
 
                 return resultDocument;
