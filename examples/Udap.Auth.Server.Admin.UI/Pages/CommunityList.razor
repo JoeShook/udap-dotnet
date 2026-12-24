@@ -10,7 +10,7 @@
         <p>The trust communities this authorization server accepts certificates from. Each has its own anchors and
             intermediate certificates.</p>
     </div>
-    <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Add"
+    <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Add"
                   Disabled="@(_loading || _error != null)" data-testid="community-add">Add community</FluentButton>
 </header>
 
@@ -22,7 +22,7 @@
     var shown = _communities.Where(Matches).OrderBy(community => community.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Name" aria-label="Search communities" />
+        <SearchBox @bind-Value="_search" Placeholder="Name" Label="Search communities" />
         <span class="page-count">@(shown.Count == _communities.Count ? Count(_communities.Count, "community", "communities") : $"{shown.Count} of {_communities.Count}")</span>
     </div>
 
@@ -75,11 +75,11 @@
                         </div>
                     }
                     <div class="sg-actions">
-                        <FluentAnchor Href="@($"CAEdit/{community.Id}")" Appearance="Appearance.Outline" data-testid="community-certificates"
-                                      IconStart="@(new Icons.Regular.Size16.Certificate())">Edit anchors and intermediates</FluentAnchor>
-                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Edit())"
+                        <FluentAnchorButton Href="@($"CAEdit/{community.Id}")" Appearance="ButtonAppearance.Outline" data-testid="community-certificates"
+                                            IconStart="@(new Icons.Regular.Size16.Certificate())">Edit anchors and intermediates</FluentAnchorButton>
+                        <FluentButton Appearance="ButtonAppearance.Outline" IconStart="@(new Icons.Regular.Size16.Edit())"
                                       OnClick="@(() => Edit(community))" data-testid="community-edit">Edit community</FluentButton>
-                        <FluentButton Appearance="Appearance.Stealth" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
                                       OnClick="@(() => AskDelete(community))" data-testid="community-delete">Delete</FluentButton>
                     </div>
                 </div>
@@ -102,43 +102,37 @@
     </div>
 }
 
-<FluentDialog Hidden="@(_edit == null)" Modal="true" TrapFocus="true" PreventScroll="true"
-              aria-label="@EditTitle" data-testid="community-dialog" @ondialogdismiss="CloseEdit">
-    <FluentDialogHeader ShowDismiss="false">@EditTitle</FluentDialogHeader>
-    <FluentDialogBody>
+<ModalDialog Open="@(_edit != null)" Title="@EditTitle" OnDismiss="CloseEdit" data-testid="community-dialog">
+    <ChildContent>
         @if (_edit != null)
         {
             <div class="sg-form">
                 <div>
-                    <FluentTextField @bind-Value="_edit.Name" Label="Name" Required="true" Immediate="true" Maxlength="200" data-testid="community-name" />
+                    <FluentTextInput @bind-Value="_edit.Name" Label="Name" Required="true" Immediate="true" MaxLength="200" data-testid="community-name" />
                     <p class="sg-help">The community's URI, for example udap://example-community/</p>
                 </div>
-                <div>
-                    <FluentSwitch @bind-Value="_edit.Enabled" Label="Enabled" data-testid="community-enabled">
-                        <span slot="checked-message">In use</span>
-                        <span slot="unchecked-message">Not in use</span>
-                    </FluentSwitch>
+                <div class="sg-switch">
+                    <FluentSwitch @bind-Value="_edit.Enabled" Label="Enabled" LabelPosition="LabelPosition.Before" data-testid="community-enabled" />
+                    <span>@(_edit.Enabled ? "In use" : "Not in use")</span>
                 </div>
-                <div>
-                    <FluentSwitch @bind-Value="_edit.Default" Label="Default" data-testid="community-default">
-                        <span slot="checked-message">Used when a client names no community</span>
-                        <span slot="unchecked-message">Not the default</span>
-                    </FluentSwitch>
+                <div class="sg-switch">
+                    <FluentSwitch @bind-Value="_edit.Default" Label="Default" LabelPosition="LabelPosition.Before" data-testid="community-default" />
+                    <span>@(_edit.Default ? "Used when a client names no community" : "Not the default")</span>
                 </div>
                 @if (_editError != null)
                 {
-                    <FluentMessageBar Intent="MessageIntent.Error" AllowDismiss="false">@_editError</FluentMessageBar>
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_editError</FluentMessageBar>
                 }
             </div>
         }
-    </FluentDialogBody>
-    <FluentDialogFooter>
-        <FluentButton Appearance="Appearance.Accent" OnClick="SaveEdit" Disabled="@_saving" data-testid="community-save">
+    </ChildContent>
+    <Actions>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SaveEdit" Disabled="@_saving" data-testid="community-save">
             @(_saving ? "Saving..." : _edit?.Id == 0 ? "Add community" : "Save changes")
         </FluentButton>
-        <FluentButton Appearance="Appearance.Outline" OnClick="CloseEdit" Disabled="@_saving">Cancel</FluentButton>
-    </FluentDialogFooter>
-</FluentDialog>
+        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="CloseEdit" Disabled="@_saving">Cancel</FluentButton>
+    </Actions>
+</ModalDialog>
 
 <ConfirmDialog Open="@(_delete != null)" Title="Delete this community?" ConfirmLabel="Delete community"
                Message="@DeleteMessage" Error="@_deleteError" Busy="@_saving"

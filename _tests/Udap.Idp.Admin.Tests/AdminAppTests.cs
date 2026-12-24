@@ -250,10 +250,10 @@ public class AdminAppTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("/_content/Udap.Idp.Admin.UI/css/look.css", "--sg-accent")]
-    [InlineData("/_content/Udap.Idp.Admin.UI/js/theme-preload.js", "kappi-admin-theme")]
+    [InlineData("/_content/Udap.Idp.Admin.UI/js/theme-preload.js", "fluentui-blazor:theme-settings")]
     [InlineData("/_content/Udap.Idp.Admin.UI/fonts/LICENSE.txt", "SIL OPEN FONT LICENSE")]
     [InlineData("/_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css", "")]
-    [InlineData("/_content/Microsoft.FluentUI.AspNetCore.Components/js/loading-theme.js", "")]
+    [InlineData("/_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.lib.module.js", "")]
     [InlineData("/Udap.Idp.Admin.styles.css", "Microsoft.FluentUI.AspNetCore.Components")]
     [InlineData("/_framework/blazor.server.js", "")]
     public async Task TheLibrarysFiles_AreServed(string path, string expected)

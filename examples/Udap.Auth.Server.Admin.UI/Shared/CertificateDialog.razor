@@ -1,10 +1,8 @@
 @* Adds or edits an anchor or an intermediate: its name, whether it is in use, and its certificate file. *@
 @inject TimeProvider Time
 
-<FluentDialog Hidden="@(!Open)" Modal="true" TrapFocus="true" PreventScroll="true" aria-label="@Title"
-              data-testid="certificate-dialog" @ondialogdismiss="Cancel">
-    <FluentDialogHeader ShowDismiss="false">@Title</FluentDialogHeader>
-    <FluentDialogBody>
+<ModalDialog Open="@Open" Title="@Title" OnDismiss="Cancel" data-testid="certificate-dialog">
+    <ChildContent>
         @if (Open)
         {
             <div class="sg-form">
@@ -31,38 +29,36 @@
                 }
 
                 <div>
-                    <FluentTextField @bind-Value="Name" Label="Name" Required="true" Immediate="true" Maxlength="200" data-testid="certificate-name" />
+                    <FluentTextInput @bind-Value="Name" Label="Name" Required="true" Immediate="true" MaxLength="200" data-testid="certificate-name" />
                     <p class="sg-help">Left empty, the certificate's own name is used.</p>
                 </div>
 
                 @if (Anchors != null)
                 {
                     <div>
-                        <FluentSelect TOption="Anchor" Items="@Anchors" Label="Chains to this anchor" Disabled="@(!IsNew)"
-                                      OptionText="@(anchor => anchor.Name)" OptionValue="@(anchor => anchor.Id.ToString())"
+                        <FluentSelect TOption="Anchor" TValue="string" Items="@Anchors" Label="Chains to this anchor" Disabled="@(!IsNew)"
+                                      OptionText="@(anchor => anchor?.Name ?? string.Empty)" OptionValue="@(anchor => anchor?.Id.ToString())"
                                       @bind-Value="AnchorId" data-testid="certificate-anchor" />
                     </div>
                 }
 
-                <div>
-                    <FluentSwitch @bind-Value="Enabled" Label="Enabled" data-testid="certificate-enabled">
-                        <span slot="checked-message">In use</span>
-                        <span slot="unchecked-message">Not in use</span>
-                    </FluentSwitch>
+                <div class="sg-switch">
+                    <FluentSwitch @bind-Value="Enabled" Label="Enabled" LabelPosition="LabelPosition.Before" data-testid="certificate-enabled" />
+                    <span>@(Enabled ? "In use" : "Not in use")</span>
                 </div>
 
                 @if (Error != null)
                 {
-                    <FluentMessageBar Intent="MessageIntent.Error" AllowDismiss="false">@Error</FluentMessageBar>
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@Error</FluentMessageBar>
                 }
             </div>
         }
-    </FluentDialogBody>
-    <FluentDialogFooter>
-        <FluentButton Appearance="Appearance.Accent" OnClick="Submit" Disabled="@Busy" data-testid="certificate-save">@(Busy ? "Saving..." : SaveLabel)</FluentButton>
-        <FluentButton Appearance="Appearance.Outline" OnClick="Cancel" Disabled="@Busy">Cancel</FluentButton>
-    </FluentDialogFooter>
-</FluentDialog>
+    </ChildContent>
+    <Actions>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Submit" Disabled="@Busy" data-testid="certificate-save">@(Busy ? "Saving..." : SaveLabel)</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="Cancel" Disabled="@Busy">Cancel</FluentButton>
+    </Actions>
+</ModalDialog>
 
 @code {
     /// <summary>What the dialog hands back when Save is pressed.</summary>

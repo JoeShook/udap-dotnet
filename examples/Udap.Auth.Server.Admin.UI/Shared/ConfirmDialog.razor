@@ -1,20 +1,18 @@
 @* Asks before something permanent. The button that does it is red and says what it does. *@
-<FluentDialog Hidden="@(!Open)" Modal="true" TrapFocus="true" PreventScroll="true" aria-label="@Title"
-              data-testid="confirm-dialog" @ondialogdismiss="Cancel">
-    <FluentDialogHeader ShowDismiss="false">@Title</FluentDialogHeader>
-    <FluentDialogBody>
+<ModalDialog Open="@Open" Title="@Title" OnDismiss="Cancel" data-testid="confirm-dialog">
+    <ChildContent>
         <p style="margin: 0;">@Message</p>
         @if (Error != null)
         {
-            <FluentMessageBar Intent="MessageIntent.Error" AllowDismiss="false" Style="margin-top: 0.75rem;">@Error</FluentMessageBar>
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Style="margin-top: 0.75rem;">@Error</FluentMessageBar>
         }
-    </FluentDialogBody>
-    <FluentDialogFooter>
-        <FluentButton Appearance="Appearance.Accent" Class="sg-danger" OnClick="OnConfirm" Disabled="@Busy"
+    </ChildContent>
+    <Actions>
+        <FluentButton Appearance="ButtonAppearance.Primary" Class="sg-danger" OnClick="OnConfirm" Disabled="@Busy"
                       data-testid="confirm-yes">@(Busy ? "Working..." : ConfirmLabel)</FluentButton>
-        <FluentButton Appearance="Appearance.Outline" OnClick="Cancel" Disabled="@Busy" data-testid="confirm-no">Cancel</FluentButton>
-    </FluentDialogFooter>
-</FluentDialog>
+        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="Cancel" Disabled="@Busy" data-testid="confirm-no">Cancel</FluentButton>
+    </Actions>
+</ModalDialog>
 
 @code {
     [Parameter] public bool Open { get; set; }

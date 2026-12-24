@@ -18,11 +18,10 @@
     <link href="_content/Udap.Idp.Admin.UI/css/look.css" rel="stylesheet" />
     @* Before the first paint: the saved light or dark choice, so a dark page does not flash white. *@
     <script src="_content/Udap.Idp.Admin.UI/js/theme-preload.js"></script>
-    <script src="_content/Microsoft.FluentUI.AspNetCore.Components/js/loading-theme.js" type="text/javascript"></script>
     <component type="typeof(HeadOutlet)" render-mode="ServerPrerendered" />
 </head>
-<body>
-    <loading-theme storage-name="@IdpAdminUI.ThemeStorageName"></loading-theme>
+@* reboot.css above is the only page-wide style FluentUI gives this app: no-fuib-style turns its other one away. *@
+<body data-theme-color="@IdpAdminUI.AccentColor" no-fuib-style>
     @RenderBody()
 
     <script src="_framework/blazor.server.js"></script>

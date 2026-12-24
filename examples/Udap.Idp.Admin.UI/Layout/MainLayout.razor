@@ -2,8 +2,7 @@
 @implements IDisposable
 @inject ICurrentAdmin CurrentAdmin
 @inject NavigationManager Navigation
-
-<FluentDesignTheme @bind-Mode="_mode" CustomColor="@IdpAdminUI.AccentColor" StorageName="@IdpAdminUI.ThemeStorageName" />
+@inject IThemeService ThemeService
 
 <div class="app">
     <header class="app-header">
@@ -37,10 +36,9 @@
                 </span>
             }
         }
-        <FluentButton Appearance="Appearance.Stealth" OnClick="ToggleTheme" data-testid="theme-toggle"
-                      Title="@(Dark ? "Switch to light mode" : "Switch to dark mode")"
-                      aria-label="@(Dark ? "Switch to light mode" : "Switch to dark mode")"
-                      IconStart="@(Dark ? new Icons.Regular.Size20.WeatherSunny() : (Icon)new Icons.Regular.Size20.WeatherMoon())" />
+        <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="ToggleTheme" data-testid="theme-toggle"
+                      Title="@(_dark ? "Switch to light mode" : "Switch to dark mode")"
+                      IconStart="@(_dark ? new Icons.Regular.Size20.WeatherSunny() : (Icon)new Icons.Regular.Size20.WeatherMoon())" />
     </header>
 
     <div class="app-body">
@@ -73,6 +71,8 @@
     <span class="dismiss">x</span>
 </div>
 
+<FluentProviders />
+
 @code {
     private record NavItem(string Title, string Href, Icon Icon, NavLinkMatch Match = NavLinkMatch.Prefix);
 
@@ -88,13 +88,10 @@
         new("Signing keys", "SigningKeys", new Icons.Regular.Size20.Key())
     ];
 
-    private DesignThemeModes _mode = DesignThemeModes.System;
+    private bool _dark;
     private bool _menuOpen;
     private bool _adminLoaded;
     private string? _admin;
-
-    // System resolves in the browser; the toggle only needs to know which way to flip once the user asks.
-    private bool Dark => _mode == DesignThemeModes.Dark;
 
     protected override async Task OnInitializedAsync()
     {
@@ -103,7 +100,17 @@
         _adminLoaded = true;
     }
 
-    private void ToggleTheme() => _mode = Dark ? DesignThemeModes.Light : DesignThemeModes.Dark;
+    // The browser holds the choice, and decides it when none has been made; it can be asked once the page is live.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && await ThemeService.IsDarkModeAsync())
+        {
+            _dark = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleTheme() => _dark = await ThemeService.SwitchThemeAsync();
 
     // Choosing a page closes the phone-width menu.
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)

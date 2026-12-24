@@ -17,10 +17,10 @@ public static class IdpAdminUI
 {
     public const string AppName = "Kappi Admin";
 
-    /// <summary>The browser storage key the light or dark choice is kept under. js/theme-preload.js reads it too.</summary>
-    public const string ThemeStorageName = "kappi-admin-theme";
-
-    /// <summary>The one accent colour. look.css has the same value as --sg-accent.</summary>
+    /// <summary>
+    /// The one accent colour. A host puts it on its page's body as data-theme-color, which FluentUI builds its
+    /// own accent shades from. look.css has the same value as --sg-accent.
+    /// </summary>
     public const string AccentColor = "#3d35b8";
 
     /// <summary>
@@ -28,7 +28,8 @@ public static class IdpAdminUI
     /// </summary>
     public static IServiceCollection AddIdpAdminUI(this IServiceCollection services)
     {
-        services.AddFluentUIComponents();
+        // A page's own layout spaces its fields; FluentUI's margin around each labelled one is not wanted.
+        services.AddFluentUIComponents(options => options.DefaultStyles.FluentFieldClass = null);
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

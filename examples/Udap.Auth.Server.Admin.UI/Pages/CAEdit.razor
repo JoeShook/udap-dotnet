@@ -16,7 +16,7 @@
 
 @if (!_loading && _error == null && _community == null)
 {
-    <FluentMessageBar Intent="MessageIntent.Warning" AllowDismiss="false" Title="That community is not there any more">
+    <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Title="That community is not there any more">
         It may have been deleted. <a href="CommunityList">Go to the communities</a>
     </FluentMessageBar>
 }
@@ -32,7 +32,7 @@ else if (_community != null)
             <h2>Anchors</h2>
             <p>The root certificates this community's chains must end at.</p>
         </div>
-        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="AddAnchor" data-testid="anchor-add">Add anchor</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Outline" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="AddAnchor" data-testid="anchor-add">Add anchor</FluentButton>
     </div>
     <div class="sg-card sg-table-card" data-testid="anchors">
         @if (anchors.Count == 0)
@@ -59,9 +59,9 @@ else if (_community != null)
                             <td data-label="Status"><StatusTag Status="@AuthAdminUI.Enabled(anchor.Enabled)" /></td>
                             <td class="sg-actions-cell">
                                 <div class="sg-actions">
-                                    <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Edit())"
                                                   OnClick="@(() => EditAnchor(anchor))" data-testid="anchor-edit">Edit</FluentButton>
-                                    <FluentButton Appearance="Appearance.Stealth" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
                                                   OnClick="@(() => AskDelete(anchor))" data-testid="anchor-delete">Delete</FluentButton>
                                 </div>
                             </td>
@@ -77,7 +77,7 @@ else if (_community != null)
             <h2>Intermediate certificates</h2>
             <p>Add the intermediate certificates that cannot be resolved from the certificates presented.</p>
         </div>
-        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="AddIntermediate"
+        <FluentButton Appearance="ButtonAppearance.Outline" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="AddIntermediate"
                       Disabled="@(anchors.Count == 0)" Title="@(anchors.Count == 0 ? "An intermediate chains to an anchor: add the anchor first" : null)"
                       data-testid="intermediate-add">Add intermediate</FluentButton>
     </div>
@@ -107,9 +107,9 @@ else if (_community != null)
                             <td data-label="Status"><StatusTag Status="@AuthAdminUI.Enabled(intermediate.Enabled)" /></td>
                             <td class="sg-actions-cell">
                                 <div class="sg-actions">
-                                    <FluentButton Appearance="Appearance.Stealth" IconStart="@(new Icons.Regular.Size16.Edit())"
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size16.Edit())"
                                                   OnClick="@(() => EditIntermediate(anchor, intermediate))" data-testid="intermediate-edit">Edit</FluentButton>
-                                    <FluentButton Appearance="Appearance.Stealth" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
+                                    <FluentButton Appearance="ButtonAppearance.Subtle" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
                                                   OnClick="@(() => AskDelete(intermediate))" data-testid="intermediate-delete">Delete</FluentButton>
                                 </div>
                             </td>

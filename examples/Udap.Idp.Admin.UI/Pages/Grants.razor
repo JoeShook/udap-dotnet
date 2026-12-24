@@ -19,13 +19,13 @@
 
     @if (_grants.Truncated)
     {
-        <FluentMessageBar Intent="MessageIntent.Info" AllowDismiss="false">
+        <FluentMessageBar Intent="MessageBarIntent.Info" AllowDismiss="false">
             Showing the newest @_grants.Items.Count of @_grants.Total grants.
         </FluentMessageBar>
     }
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Type, client or subject" aria-label="Search grants" />
+        <SearchBox @bind-Value="_search" Placeholder="Type, client or subject" Label="Search grants" />
         <span class="page-count">@(shown.Count == _grants.Items.Count ? IdpAdminUI.Count(_grants.Total, "grant", "grants") : $"{shown.Count} of {_grants.Items.Count}")</span>
     </div>
 
@@ -40,15 +40,15 @@
         <div class="sg-grid">
             <FluentDataGrid Items="@shown.AsQueryable()" Pagination="@_pagination" ResizableColumns="false" MultiLine="true" TGridItem="Grant"
                             GridTemplateColumns="10rem minmax(11rem, 1.2fr) minmax(11rem, 1.2fr) 10.5rem 10.5rem 7.5rem">
-                <TemplateColumn Title="Type" Sortable="true" SortBy="@ByType" Class="multiline-text">
+                <TemplateColumn Title="Type" Sortable="true" SortBy="@ByType">
                     @TypeName(context.Type)
                     @if (!string.IsNullOrEmpty(context.Description))
                     {
                         <span class="sg-row-under">@context.Description</span>
                     }
                 </TemplateColumn>
-                <TemplateColumn Title="Client" Sortable="true" SortBy="@ByClient" Class="multiline-text"><span class="mono">@context.ClientId</span></TemplateColumn>
-                <TemplateColumn Title="Subject" Class="multiline-text"><span class="mono">@(context.SubjectId ?? "none")</span></TemplateColumn>
+                <TemplateColumn Title="Client" Sortable="true" SortBy="@ByClient"><span class="mono">@context.ClientId</span></TemplateColumn>
+                <TemplateColumn Title="Subject"><span class="mono">@(context.SubjectId ?? "none")</span></TemplateColumn>
                 <TemplateColumn Title="Created (UTC)" Sortable="true" SortBy="@ByCreated">@IdpAdminUI.Utc(context.Created)</TemplateColumn>
                 <TemplateColumn Title="Expires (UTC)">@(context.Expires == null ? "Never" : IdpAdminUI.Utc(context.Expires))</TemplateColumn>
                 <TemplateColumn Title="Status"><StatusTag Status="@context.Status(now)" /></TemplateColumn>

@@ -18,7 +18,7 @@
     var now = Time.GetUtcNow();
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Name, email or subject" aria-label="Search users" />
+        <SearchBox @bind-Value="_search" Placeholder="Name, email or subject" Label="Search users" />
         <span class="page-count">@(shown.Count == _users.Count ? IdpAdminUI.Count(_users.Count, "user", "users") : $"{shown.Count} of {_users.Count}")</span>
     </div>
 

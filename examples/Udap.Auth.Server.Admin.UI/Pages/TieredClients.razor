@@ -16,7 +16,7 @@
     var shown = _registrations.Where(Matches).OrderBy(registration => registration.IdPBaseUrl).ToList();
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Identity provider, client or community" aria-label="Search tiered registrations" />
+        <SearchBox @bind-Value="_search" Placeholder="Identity provider, client or community" Label="Search tiered registrations" />
         <span class="page-count">@(shown.Count == _registrations.Count ? AuthAdminUI.Count(_registrations.Count, "registration", "registrations") : $"{shown.Count} of {_registrations.Count}")</span>
     </div>
 
