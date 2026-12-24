@@ -28,11 +28,11 @@
         <div class="sg-grid">
             <FluentDataGrid Items="@_keys.AsQueryable()" ResizableColumns="false" MultiLine="true" TGridItem="SigningKey"
                             GridTemplateColumns="minmax(14rem, 2fr) 8rem 8rem 10.5rem minmax(10rem, 1fr)">
-                <TemplateColumn Title="Key ID" Class="multiline-text"><span class="mono">@context.Id</span></TemplateColumn>
+                <TemplateColumn Title="Key ID"><span class="mono">@context.Id</span></TemplateColumn>
                 <TemplateColumn Title="Algorithm" Sortable="true" SortBy="@ByAlgorithm">@context.Algorithm</TemplateColumn>
                 <TemplateColumn Title="Use">@(context.Use ?? "signing")</TemplateColumn>
                 <TemplateColumn Title="Created (UTC)" Sortable="true" SortBy="@ByCreated">@IdpAdminUI.Utc(context.Created)</TemplateColumn>
-                <TemplateColumn Title="Stored as" Class="multiline-text">
+                <TemplateColumn Title="Stored as">
                     @(context.IsX509Certificate ? "Certificate" : "Key")@(context.DataProtected ? ", encrypted" : ", not encrypted")
                 </TemplateColumn>
             </FluentDataGrid>

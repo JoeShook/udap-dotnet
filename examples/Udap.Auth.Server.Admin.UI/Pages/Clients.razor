@@ -19,14 +19,14 @@
 
     @if (_clients.FirstOrDefault(client => client.CertificateProblem != null)?.CertificateProblem is { } certificateProblem)
     {
-        <FluentMessageBar Intent="MessageIntent.Warning" AllowDismiss="false" Title="The clients' certificates could not be read">
+        <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Title="The clients' certificates could not be read">
             @certificateProblem
         </FluentMessageBar>
     }
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="Name, client ID, community or issuer" aria-label="Search clients" />
-        <FluentSelect TOption="string" Items="@ClientOrder.All" @bind-Value="_order" Class="page-sort" aria-label="Order the clients by" data-testid="client-order" />
+        <SearchBox @bind-Value="_search" Placeholder="Name, client ID, community or issuer" Label="Search clients" />
+        <FluentSelect TOption="string" TValue="string" Items="@ClientOrder.All" @bind-Value="_order" Class="page-sort" AriaLabel="Order the clients by" data-testid="client-order" />
         <span class="page-count">@(shown.Count == _clients.Count ? AuthAdminUI.Count(_clients.Count, "client", "clients") : $"{shown.Count} of {_clients.Count}")</span>
     </div>
 

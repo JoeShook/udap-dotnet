@@ -18,10 +18,10 @@ public static class AuthAdminUI
 {
     public const string AppName = "UDAP Auth Server Admin";
 
-    /// <summary>The browser storage key the light or dark choice is kept under. js/theme-preload.js reads it too.</summary>
-    public const string ThemeStorageName = "udap-auth-admin-theme";
-
-    /// <summary>The one accent colour. look.css has the same value as --sg-accent.</summary>
+    /// <summary>
+    /// The one accent colour. A host puts it on its page's body as data-theme-color, which FluentUI builds its
+    /// own accent shades from. look.css has the same value as --sg-accent.
+    /// </summary>
     public const string AccentColor = "#3d35b8";
 
     /// <summary>The largest certificate file a page reads.</summary>
@@ -32,7 +32,8 @@ public static class AuthAdminUI
     /// </summary>
     public static IServiceCollection AddAuthAdminUI(this IServiceCollection services)
     {
-        services.AddFluentUIComponents();
+        // A form's own layout spaces its fields; FluentUI's margin around each labelled one is not wanted.
+        services.AddFluentUIComponents(options => options.DefaultStyles.FluentFieldClass = null);
         services.TryAddSingleton(TimeProvider.System);
 
         return services;

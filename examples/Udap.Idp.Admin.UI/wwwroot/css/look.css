@@ -48,31 +48,35 @@
     --sg-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
     --sg-text: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
     --sg-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-    --sg-link: var(--accent-foreground-rest, #3d35b8);
+    --sg-link: var(--colorBrandForegroundLink, #3d35b8);
     /* A selected row or a details heading: a wash of the accent with a line of it down the left edge. */
-    --sg-band: color-mix(in srgb, var(--accent-fill-rest, #3d35b8) 16%, transparent);
-    --sg-accent-line: var(--accent-fill-rest, #3d35b8);
+    --sg-band: color-mix(in srgb, var(--colorCompoundBrandStroke, #3d35b8) 16%, transparent);
+    --sg-accent-line: var(--colorCompoundBrandStroke, #3d35b8);
     /* A tag that names what a thing is (Root, Preset), as opposed to reporting a state. */
     --sg-tag: #4a5872;
     /* The page behind the cards, a card, and the line around one. */
     --sg-canvas: #f3f4f8;
     --sg-card: #ffffff;
     --sg-line: #e1e4ec;
+    /* A row under the pointer. */
+    --sg-hover: #f3f3f3;
 }
 body[data-theme="dark"] {
     --sg-canvas: #0b1220;
     --sg-card: #142036;
     --sg-line: #26344e;
     --sg-tag: #3b4a66;
+    --sg-hover: #0f192b;
 }
 
 /* -- Every page -- */
 
-/* FluentUI components take their font from --body-font, which the theme sets on the body itself. */
+/* FluentUI components take their font from --fontFamilyBase, which the theme sets on the page's root. */
 body {
-    --body-font: var(--sg-text) !important;
+    --fontFamilyBase: var(--sg-text);
     font-family: var(--sg-text);
     margin: 0;
+    color-scheme: light;
 }
 
 code, pre, kbd, samp, .mono {
@@ -82,59 +86,38 @@ code, pre, kbd, samp, .mono {
 
 /* -- The dark theme: FluentUI's greys, moved onto the ink -- */
 
-/* Some components set these again for themselves or for what is inside them, so they are named here too. */
-body[data-theme="dark"],
-body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent-tree-item, fluent-accordion,
-    fluent-accordion-item, fluent-select, fluent-listbox, fluent-option, fluent-menu, fluent-menu-item, fluent-tabs) {
-    --fill-color: var(--sg-card) !important;
-    --neutral-fill-layer-rest: #142036 !important;
-    --neutral-fill-layer-hover: #1a2842 !important;
-    --neutral-fill-layer-active: #1a2842 !important;
-    --neutral-fill-input-alt-rest: #0f192b !important;
-    --neutral-fill-input-alt-hover: #132038 !important;
-    --neutral-fill-input-alt-active: #0f192b !important;
-    --neutral-fill-input-alt-focus: #0f192b !important;
-    --neutral-fill-secondary-active: #1a2842 !important;
-    --neutral-fill-layer-alt-rest: #0f192b !important;
-    --neutral-fill-stealth-rest: transparent !important;
-    --neutral-fill-stealth-hover: rgba(238, 242, 248, 0.08) !important;
-    --neutral-fill-stealth-active: rgba(238, 242, 248, 0.13) !important;
-    --neutral-fill-rest: #1d2c48 !important;
-    --neutral-fill-hover: #25365a !important;
-    --neutral-fill-active: #1a2740 !important;
-    --neutral-fill-input-rest: #0f192b !important;
-    --neutral-fill-input-hover: #132038 !important;
-    --neutral-layer-1: #142036 !important;
-    --neutral-layer-2: #0f192b !important;
-    --neutral-layer-3: #0b1220 !important;
-    --neutral-layer-4: #080e19 !important;
-    --neutral-layer-floating: #1a2842 !important;
-    --neutral-layer-card-container: #142036 !important;
-    --neutral-fill-input-rest: #0f192b !important;
-    --neutral-fill-input-hover: #132038 !important;
-    --neutral-fill-input-active: #0f192b !important;
-    --neutral-fill-input-focus: #0f192b !important;
-    --neutral-fill-rest: #1d2c48 !important;
-    --neutral-fill-hover: #25365a !important;
-    --neutral-fill-active: #1a2740 !important;
-    --neutral-fill-secondary-rest: #1a2842 !important;
-    --neutral-fill-secondary-hover: #22335a !important;
-    --neutral-fill-stealth-rest: transparent !important;
-    --neutral-fill-stealth-hover: rgba(238, 242, 248, 0.08) !important;
-    --neutral-fill-stealth-active: rgba(238, 242, 248, 0.13) !important;
-    --neutral-stroke-rest: #3a4b6b !important;
-    --neutral-stroke-hover: #50638a !important;
-    --neutral-stroke-divider-rest: #26344e !important;
-    --neutral-stroke-layer-rest: #26344e !important;
-    --neutral-stroke-input-rest: #3a4b6b !important;
+/* The theme sets its greys on the page's root; set again on the body, these are what every component inherits. */
+body[data-theme="dark"] {
+    color-scheme: dark;
+    --colorNeutralBackground1: #142036;
+    --colorNeutralBackground1Hover: #1a2842;
+    --colorNeutralBackground1Pressed: #1a2740;
+    --colorNeutralBackground1Selected: #1a2842;
+    --colorNeutralBackground2: #0f192b;
+    --colorNeutralBackground3: #0b1220;
+    --colorNeutralBackground4: #080e19;
+    --colorSubtleBackgroundHover: rgba(238, 242, 248, 0.08);
+    --colorSubtleBackgroundPressed: rgba(238, 242, 248, 0.13);
+    --colorNeutralStroke1: #3a4b6b;
+    --colorNeutralStroke1Hover: #50638a;
+    --colorNeutralStroke1Pressed: #50638a;
+    --colorNeutralStroke2: #26344e;
+}
+/* A field is a shade darker than the card or the page it sits on. */
+body[data-theme="dark"] :is(fluent-text-input, fluent-textarea, fluent-dropdown) {
+    --colorNeutralBackground1: #0f192b;
 }
 
+/* A button's label is the weight of the text around it. */
+fluent-button,
+fluent-anchor-button { font-weight: 400; }
+
 /* A note on a page: tinted paper in the light theme, raised ink in the dark one. */
-:root .fluent-messagebar.intent-info {
+fluent-message-bar[intent="info"] {
     background-color: #eef0f7;
     border-color: var(--sg-line);
 }
-:root .fluent-messagebar.dark.intent-info {
+body[data-theme="dark"] fluent-message-bar[intent="info"] {
     background-color: #1a2842;
     border-color: #33435f;
 }
@@ -199,16 +182,17 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
 .app-who.open svg { fill: #f2c078 !important; }
 
 /* A control on the ink takes the ink's foreground. */
-.app-header fluent-button[appearance="stealth"] {
-    --neutral-foreground-rest: var(--sg-on-ink);
-    --neutral-foreground-hover: #fff;
-    --neutral-foreground-active: #fff;
-    --neutral-fill-stealth-rest: transparent;
-    --neutral-fill-stealth-hover: rgba(238, 242, 248, 0.12);
-    --neutral-fill-stealth-active: rgba(238, 242, 248, 0.2);
-    color: var(--sg-on-ink);
+.app-header fluent-button[appearance="subtle"] {
+    --colorNeutralForeground2: var(--sg-on-ink);
+    --colorNeutralForeground2Hover: #fff;
+    --colorNeutralForeground2Pressed: #fff;
+    --colorNeutralForeground2BrandHover: #fff;
+    --colorNeutralForeground2BrandPressed: #fff;
+    --colorSubtleBackground: transparent;
+    --colorSubtleBackgroundHover: rgba(238, 242, 248, 0.12);
+    --colorSubtleBackgroundPressed: rgba(238, 242, 248, 0.2);
 }
-.app-header fluent-button[appearance="stealth"] svg {
+.app-header fluent-button[appearance="subtle"] svg {
     fill: var(--sg-on-ink) !important;
 }
 .app-menu-button {
@@ -276,7 +260,7 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     min-width: 0;
     overflow-y: auto;
     background: var(--sg-canvas);
-    color: var(--neutral-foreground-rest);
+    color: var(--colorNeutralForeground1);
 }
 .app-frame {
     max-width: 1180px;
@@ -301,7 +285,7 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
 .page-head p {
     margin: 0.4rem 0 0;
     max-width: 70ch;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
     line-height: 1.5;
 }
 .page-tools {
@@ -310,11 +294,12 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     gap: 1rem;
     margin: 0 0 0.75rem;
 }
-.page-tools fluent-search { flex: 0 1 22rem; min-width: 0; }
+.page-tools .page-search { flex: 0 1 22rem; min-width: 0; }
+.page-tools .page-search fluent-text-input { width: 100%; }
 .page-tools .page-sort { flex: 0 0 auto; min-width: 12rem; }
 .page-count {
     font-size: 0.85rem;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
     white-space: nowrap;
 }
 .app-main h2 {
@@ -324,7 +309,7 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     margin: 2rem 0 0.75rem;
 }
 .app-main a { color: var(--sg-link); }
-.app-main .fluent-messagebar { margin-bottom: 1rem; }
+.app-main fluent-message-bar { margin-bottom: 1rem; }
 
 /* A status word. Green is for what is working; a tag that only names a state is grey. */
 .sg-tag {
@@ -337,7 +322,7 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     padding: 0.1rem 0;
     border-radius: 999px;
     white-space: nowrap;
-    color: var(--neutral-foreground-rest);
+    color: var(--colorNeutralForeground1);
 }
 /* A good state is a dot and a word. Only what needs a look is filled in, so it is what the eye finds. */
 .sg-tag::before {
@@ -347,8 +332,8 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     border-radius: 50%;
     background: var(--sg-good);
 }
-.sg-tag.quiet { color: var(--neutral-foreground-hint); }
-.sg-tag.quiet::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--neutral-foreground-hint); }
+.sg-tag.quiet { color: var(--colorNeutralForeground4); }
+.sg-tag.quiet::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--colorNeutralForeground4); }
 .sg-tag.warn,
 .sg-tag.bad { padding: 0.1rem 0.6rem; font-weight: 600; color: #fff; }
 .sg-tag.warn { background: var(--sg-warn); color: #1d1300; }
@@ -371,22 +356,22 @@ body[data-theme="dark"] :is(fluent-card, fluent-dialog, fluent-tree-view, fluent
     gap: 0.25rem 1.25rem;
     align-items: center;
     padding: 0.8rem 1.1rem;
-    color: var(--neutral-foreground-rest);
+    color: var(--colorNeutralForeground1);
 }
-a.sg-row { text-decoration: none; color: var(--neutral-foreground-rest); }
+a.sg-row { text-decoration: none; color: var(--colorNeutralForeground1); }
 a.sg-row:hover,
-details.sg-item > summary:hover { background: var(--neutral-layer-2); }
+details.sg-item > summary:hover { background: var(--sg-hover); }
 .sg-row-name { font-weight: 600; overflow-wrap: anywhere; }
 .sg-row-under {
     display: block;
     font-weight: 400;
     font-size: 0.85rem;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
     overflow-wrap: anywhere;
 }
-.sg-row-facts { font-size: 0.88rem; color: var(--neutral-foreground-hint); overflow-wrap: anywhere; }
+.sg-row-facts { font-size: 0.88rem; color: var(--colorNeutralForeground4); overflow-wrap: anywhere; }
 .sg-row-tags { display: inline-flex; gap: 0.4rem; justify-content: flex-end; }
-.sg-empty { padding: 1.5rem 1.1rem; color: var(--neutral-foreground-hint); }
+.sg-empty { padding: 1.5rem 1.1rem; color: var(--colorNeutralForeground4); }
 
 details.sg-item > summary {
     list-style: none;
@@ -399,8 +384,8 @@ details.sg-item > summary::before {
     content: "";
     width: 0.45rem;
     height: 0.45rem;
-    border-right: 1.5px solid var(--neutral-foreground-hint);
-    border-bottom: 1.5px solid var(--neutral-foreground-hint);
+    border-right: 1.5px solid var(--colorNeutralForeground4);
+    border-bottom: 1.5px solid var(--colorNeutralForeground4);
     transform: rotate(-45deg);
     transition: transform 120ms ease;
 }
@@ -423,7 +408,7 @@ details.sg-item > summary:focus-visible {
     font-family: var(--sg-text);
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
     margin: 1.1rem 0 0.3rem;
 }
 .sg-detail h3:first-child { margin-top: 0; }
@@ -436,7 +421,7 @@ details.sg-item > summary:focus-visible {
     gap: 0.3rem 1.25rem;
     margin: 0;
 }
-.sg-facts dt { color: var(--neutral-foreground-hint); }
+.sg-facts dt { color: var(--colorNeutralForeground4); }
 .sg-facts dd { margin: 0; overflow-wrap: anywhere; }
 .sg-card {
     border: 1px solid var(--sg-line);
@@ -453,7 +438,7 @@ details.sg-item > summary:focus-visible {
     text-align: left;
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
     padding: 0.35rem 0.75rem 0.35rem 0;
     border-bottom: 1px solid var(--sg-line);
     white-space: nowrap;
@@ -477,16 +462,16 @@ details.sg-item > summary:focus-visible {
 .sg-grid .fluent-data-grid { min-width: 46rem; }
 .sg-grid .fluent-data-grid th,
 .sg-grid .fluent-data-grid th fluent-button,
-.sg-grid .fluent-data-grid th .col-title-text {
+.sg-grid .fluent-data-grid th [col-title-text] {
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground4);
 }
 .sg-grid .fluent-data-grid td { padding-top: 0.55rem; padding-bottom: 0.55rem; }
 .sg-grid .fluent-data-grid td { overflow-wrap: anywhere; }
-.sg-grid .paginator { padding: 0 0.6rem; }
+.sg-grid .fluent-paginator { padding: 0 0.6rem; }
 .sg-grid fluent-button:focus-visible,
-.page-tools fluent-search:focus-within {
+.page-tools .page-search:focus-within {
     outline: 2px solid var(--sg-accent-line);
     outline-offset: 2px;
     border-radius: 6px;
@@ -600,5 +585,5 @@ details.sg-item > summary:focus-visible {
     .sg-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .sg-facts dd { margin-bottom: 0.5rem; }
     .page-tools { flex-wrap: wrap; gap: 0.5rem; }
-    .page-tools fluent-search { flex: 1 1 100%; }
+    .page-tools .page-search { flex: 1 1 100%; }
 }

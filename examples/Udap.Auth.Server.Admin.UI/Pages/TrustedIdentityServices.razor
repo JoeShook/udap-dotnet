@@ -10,7 +10,7 @@
             a pushed authorization request (the <code>udap-user-id-token</code> extension). A token from an issuer
             that is not listed and enabled here is refused.</p>
     </div>
-    <FluentButton Appearance="Appearance.Accent" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Add"
+    <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size16.Add())" OnClick="Add"
                   Disabled="@(_loading || _error != null)" data-testid="trusted-idp-add">Add identity service</FluentButton>
 </header>
 
@@ -82,9 +82,9 @@
                         }
                     </dl>
                     <div class="sg-actions">
-                        <FluentButton Appearance="Appearance.Outline" IconStart="@(new Icons.Regular.Size16.Edit())"
+                        <FluentButton Appearance="ButtonAppearance.Outline" IconStart="@(new Icons.Regular.Size16.Edit())"
                                       OnClick="@(() => Edit(service))" data-testid="trusted-idp-edit">Edit</FluentButton>
-                        <FluentButton Appearance="Appearance.Stealth" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
+                        <FluentButton Appearance="ButtonAppearance.Subtle" Class="sg-quiet-danger" IconStart="@(new Icons.Regular.Size16.Delete())"
                                       OnClick="@(() => AskDelete(service))" data-testid="trusted-idp-delete">Delete</FluentButton>
                     </div>
                 </div>
@@ -110,53 +110,49 @@
     </div>
 }
 
-<FluentDialog Hidden="@(_edit == null)" Modal="true" TrapFocus="true" PreventScroll="true"
-              aria-label="@EditTitle" data-testid="trusted-idp-dialog" @ondialogdismiss="CloseEdit">
-    <FluentDialogHeader ShowDismiss="false">@EditTitle</FluentDialogHeader>
-    <FluentDialogBody>
+<ModalDialog Open="@(_edit != null)" Title="@EditTitle" OnDismiss="CloseEdit" data-testid="trusted-idp-dialog">
+    <ChildContent>
         @if (_edit != null)
         {
             <div class="sg-form">
                 <div>
-                    <FluentTextField @bind-Value="_edit.Issuer" Label="Issuer" Required="true" Immediate="true" data-testid="trusted-idp-issuer" />
+                    <FluentTextInput @bind-Value="_edit.Issuer" Label="Issuer" Required="true" Immediate="true" data-testid="trusted-idp-issuer" />
                     <p class="sg-help">Exactly the iss of its ID tokens, for example https://idp.example.com</p>
                 </div>
                 <div>
-                    <FluentTextField @bind-Value="_edit.Name" Label="Name" Immediate="true" data-testid="trusted-idp-name" />
+                    <FluentTextInput @bind-Value="_edit.Name" Label="Name" Immediate="true" data-testid="trusted-idp-name" />
                     <p class="sg-help">Shown here and in logs.</p>
                 </div>
                 <div>
-                    <FluentTextField @bind-Value="_edit.JwksUri" Label="JWKS URI" Immediate="true" data-testid="trusted-idp-jwks-uri" />
+                    <FluentTextInput @bind-Value="_edit.JwksUri" Label="JWKS URI" Immediate="true" data-testid="trusted-idp-jwks-uri" />
                     <p class="sg-help">Where the service publishes its signing keys. Leave empty to read it from the issuer's /.well-known/openid-configuration.</p>
                 </div>
                 <div>
-                    <FluentTextArea @bind-Value="_edit.Audiences" Label="Only these audiences (optional)" Rows="2" Immediate="true" data-testid="trusted-idp-audiences" />
+                    <FluentTextArea @bind-Value="_edit.Audiences" Label="Only these audiences (optional)" Immediate="true" data-testid="trusted-idp-audiences" />
                     <p class="sg-help">Normally empty. To accept this service's tokens only when they were issued to particular apps, list the client IDs the service gave those apps, separated by spaces or new lines.</p>
                 </div>
                 <div>
-                    <FluentTextArea @bind-Value="_edit.AuthenticationContextClasses" Label="Required assurance levels (optional)" Rows="2" Immediate="true" data-testid="trusted-idp-acr" />
+                    <FluentTextArea @bind-Value="_edit.AuthenticationContextClasses" Label="Required assurance levels (optional)" Immediate="true" data-testid="trusted-idp-acr" />
                     <p class="sg-help">Normally empty. To accept this service's tokens only at certain assurance levels, list the acr values it must carry, separated by spaces or new lines.</p>
                 </div>
-                <div>
-                    <FluentSwitch @bind-Value="_edit.Enabled" Label="Enabled" data-testid="trusted-idp-enabled">
-                        <span slot="checked-message">Its tokens are accepted</span>
-                        <span slot="unchecked-message">Its tokens are refused</span>
-                    </FluentSwitch>
+                <div class="sg-switch">
+                    <FluentSwitch @bind-Value="_edit.Enabled" Label="Enabled" LabelPosition="LabelPosition.Before" data-testid="trusted-idp-enabled" />
+                    <span>@(_edit.Enabled ? "Its tokens are accepted" : "Its tokens are refused")</span>
                 </div>
                 @if (_editError != null)
                 {
-                    <FluentMessageBar Intent="MessageIntent.Error" AllowDismiss="false">@_editError</FluentMessageBar>
+                    <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">@_editError</FluentMessageBar>
                 }
             </div>
         }
-    </FluentDialogBody>
-    <FluentDialogFooter>
-        <FluentButton Appearance="Appearance.Accent" OnClick="Save" Disabled="@_saving" data-testid="trusted-idp-save">
+    </ChildContent>
+    <Actions>
+        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Save" Disabled="@_saving" data-testid="trusted-idp-save">
             @(_saving ? "Saving..." : _edit?.Id == 0 ? "Add identity service" : "Save changes")
         </FluentButton>
-        <FluentButton Appearance="Appearance.Outline" OnClick="CloseEdit" Disabled="@_saving">Cancel</FluentButton>
-    </FluentDialogFooter>
-</FluentDialog>
+        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="CloseEdit" Disabled="@_saving">Cancel</FluentButton>
+    </Actions>
+</ModalDialog>
 
 <ConfirmDialog Open="@(_delete != null)" Title="Stop trusting this identity service?" ConfirmLabel="Delete"
                Message="@($"ID tokens from {_delete?.Issuer} will be refused.")" Error="@_deleteError" Busy="@_saving"

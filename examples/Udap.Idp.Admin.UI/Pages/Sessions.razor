@@ -18,13 +18,13 @@
 
     @if (_sessions.Truncated)
     {
-        <FluentMessageBar Intent="MessageIntent.Info" AllowDismiss="false">
+        <FluentMessageBar Intent="MessageBarIntent.Info" AllowDismiss="false">
             Showing the @_sessions.Items.Count most recently used of @_sessions.Total sessions.
         </FluentMessageBar>
     }
 
     <div class="page-tools">
-        <FluentSearch @bind-Value="_search" Immediate="true" Placeholder="User, subject or session" aria-label="Search sessions" />
+        <SearchBox @bind-Value="_search" Placeholder="User, subject or session" Label="Search sessions" />
         <span class="page-count">@(shown.Count == _sessions.Items.Count ? IdpAdminUI.Count(_sessions.Total, "session", "sessions") : $"{shown.Count} of {_sessions.Items.Count}")</span>
     </div>
 
@@ -39,14 +39,14 @@
         <div class="sg-grid">
             <FluentDataGrid Items="@shown.AsQueryable()" Pagination="@_pagination" ResizableColumns="false" MultiLine="true" TGridItem="UserSession"
                             GridTemplateColumns="minmax(12rem, 1.4fr) minmax(12rem, 1.3fr) 10.5rem 10.5rem 10.5rem 7.5rem">
-                <TemplateColumn Title="User" Sortable="true" SortBy="@ByUser" Class="multiline-text">
+                <TemplateColumn Title="User" Sortable="true" SortBy="@ByUser">
                     @(context.DisplayName ?? context.SubjectId)
                     @if (context.DisplayName != null)
                     {
                         <span class="sg-row-under mono">@context.SubjectId</span>
                     }
                 </TemplateColumn>
-                <TemplateColumn Title="Session" Class="multiline-text">
+                <TemplateColumn Title="Session">
                     <span class="mono">@context.SessionId</span>
                     <span class="sg-row-under">@context.Scheme</span>
                 </TemplateColumn>
