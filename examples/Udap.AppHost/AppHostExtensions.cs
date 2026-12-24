@@ -223,6 +223,51 @@ internal static class AppHostExtensions
         });
     }
 
+    /// <summary>
+    /// fhir-candle (https://github.com/FHIR/fhir-candle), an in-memory FHIR test server, from its published image,
+    /// with one open R4 tenant at http://localhost:{Candle:Port}/fhir/r4.
+    /// </summary>
+    /// <remarks>
+    /// Its public URL is udap-proxy's, so the links in its responses point at the proxy rather than at the container.
+    /// Candle:FhirSource, if set, is a folder of resources loaded at start (subfolder r4, or the folder itself).
+    /// Data lives in memory only and is gone when the container stops.
+    /// </remarks>
+    public static IResourceBuilder<ContainerResource> AddFhirCandle(
+        this IDistributedApplicationBuilder builder,
+        IConfigurationSection config)
+    {
+        var candle = builder.AddContainer("fhir-candle", config["Image"] ?? "ghcr.io/fhir/fhir-candle", config["ImageTag"] ?? "2026.1210.1315")
+            .WithHttpEndpoint(port: config.GetValue("Port", 5826), targetPort: 5826, isProxied: false)
+            .WithArgs("-m", config["MaxResources"] ?? "1000", "--r4", "r4", "--url", config["PublicUrl"] ?? "https://udap-proxy.dev.localhost:7074");
+
+        var fhirSource = config["FhirSource"];
+        if (!string.IsNullOrWhiteSpace(fhirSource))
+        {
+            candle
+                .WithBindMount(Path.GetFullPath(ExpandHome(fhirSource)), "/fhir-source", isReadOnly: true)
+                .WithArgs("--fhir-source", "/fhir-source");
+        }
+
+        return candle;
+    }
+
+    /// <summary>
+    /// The proxy fronts <paramref name="candle"/> instead of the Google Cloud FHIR store: appsettings.Candle.json is
+    /// layered over its settings, with the cluster address and backend URL taken from the candle endpoint.
+    /// </summary>
+    public static IResourceBuilder<ProjectResource> WithCandleBackend(
+        this IResourceBuilder<ProjectResource> proxy,
+        IResourceBuilder<ContainerResource> candle)
+    {
+        var endpoint = candle.GetEndpoint("http");
+
+        return proxy
+            .WithEnvironment("SettingsOverlay", "appsettings.Candle.json")
+            .WithEnvironment("ReverseProxy__Clusters__gFhirLab-cluster__Destinations__destination1__Address", endpoint)
+            .WithEnvironment("FhirUrlProxy__Back", ReferenceExpression.Create($"{endpoint}/fhir/r4"))
+            .WaitFor(candle);
+    }
+
     private static string ExpandHome(string path) =>
         path.StartsWith('~')
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path[1..].TrimStart('/', '\\'))
