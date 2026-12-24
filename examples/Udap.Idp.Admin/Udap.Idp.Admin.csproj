@@ -23,6 +23,7 @@
 
   <!-- Udap.Server brings the UDAP and IdentityServer contexts; Udap.UI.AspNetIdentity the users' context. -->
   <ItemGroup Condition="'$(GCPDeploy)' == 'true'">
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" />
     <PackageReference Include="Udap.Server" Version="0.9.*" />
     <PackageReference Include="Udap.UI.AspNetIdentity" Version="0.9.*" />
   </ItemGroup>
