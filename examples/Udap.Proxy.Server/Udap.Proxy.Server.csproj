@@ -131,7 +131,7 @@
     <None Update="CertStore\issued\touchstone.aegis.net.pfx">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
-    <None Update="CertStore\issued\pqc.fhirlabs.net.server.p12">
+    <None Update="CertStore\issued\PQC Server fhirlabs.net.p12">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="CertStore\issued\udap-sandbox-surescripts-2.p12">
